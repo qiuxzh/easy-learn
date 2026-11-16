@@ -3,6 +3,7 @@ import {
   ArrowUpDown,
   Check,
   ChevronRight,
+  ExternalLink,
   Filter,
   FolderInput,
   MoreHorizontal,
@@ -72,6 +73,9 @@ import {
 } from '@/utils/library-ocr';
 import type { ResourceDTO, ResourceFormat, ResourceSort } from '@shared/types/library';
 import type { TaskOpResult } from '@shared/types/task';
+
+/** 单击后延迟打开详情，避开双击的第二下点击。 */
+const DETAIL_OPEN_DELAY_MS = 250;
 
 /** 工具栏排序项的展示名。 */
 const SORT_LABEL: Record<ResourceSort, string> = {
@@ -256,9 +260,21 @@ export function LibraryBrowser() {
     () => items.filter(item => item.kind === 'file' && item.format === 'pdf').map(item => item.id),
     [items]
   );
-  const selectedFile = useMemo(
-    () => items.find(item => item.kind === 'file' && selectedIds.includes(item.id)) ?? null,
-    [items, selectedIds]
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detailTimer = useRef<number | null>(null);
+  const detailResource = useMemo(
+    () =>
+      detailId && selectedIds.includes(detailId)
+        ? (items.find(item => item.id === detailId) ?? null)
+        : null,
+    [items, detailId, selectedIds]
+  );
+
+  useEffect(
+    () => () => {
+      if (detailTimer.current !== null) window.clearTimeout(detailTimer.current);
+    },
+    []
   );
 
   useEffect(() => {
@@ -283,6 +299,44 @@ export function LibraryBrowser() {
 
   const activeFilter = formats[0] ?? 'all';
   const breadcrumb = path;
+
+  function clearDetailTimer(): void {
+    if (detailTimer.current !== null) {
+      window.clearTimeout(detailTimer.current);
+      detailTimer.current = null;
+    }
+  }
+
+  function handleItemClick(item: ResourceDTO): void {
+    select([item.id]);
+    clearDetailTimer();
+
+    if (item.kind === 'folder') {
+      setDetailId(null);
+      return;
+    }
+
+    detailTimer.current = window.setTimeout(() => {
+      detailTimer.current = null;
+      setDetailId(item.id);
+    }, DETAIL_OPEN_DELAY_MS);
+  }
+
+  function openPreview(item: ResourceDTO): void {
+    useTabsStore.getState().addTab('preview', { resourceId: item.id, title: item.name });
+  }
+
+  function handleItemDoubleClick(item: ResourceDTO): void {
+    clearDetailTimer();
+    setDetailId(null);
+
+    if (item.kind === 'folder') {
+      void openFolder(item.id);
+      return;
+    }
+
+    openPreview(item);
+  }
 
   function openRename(item: ResourceDTO): void {
     setDraftName(item.name);
@@ -643,20 +697,12 @@ export function LibraryBrowser() {
                           'group relative flex h-32 w-28 flex-col items-center justify-center gap-1 rounded-lg p-1.5 hover:bg-secondary',
                           selectedIds.includes(item.id) && 'bg-secondary'
                         )}
-                        onClick={() => select([item.id])}
-                        onDoubleClick={() => {
-                          if (item.kind === 'folder') {
-                            void openFolder(item.id);
-                          } else {
-                            useTabsStore
-                              .getState()
-                              .addTab('preview', { resourceId: item.id, title: item.name });
-                          }
-                        }}
+                        onClick={() => handleItemClick(item)}
+                        onDoubleClick={() => handleItemDoubleClick(item)}
                         onKeyDown={event => {
                           if (event.key === 'Enter' || event.key === ' ') {
                             event.preventDefault();
-                            select([item.id]);
+                            handleItemClick(item);
                           }
                         }}
                       >
@@ -695,6 +741,12 @@ export function LibraryBrowser() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
+                            {item.kind === 'file' && (
+                              <DropdownMenuItem onSelect={() => openPreview(item)}>
+                                <ExternalLink className="h-4 w-4" />
+                                打开
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onSelect={() => openRename(item)}>
                               <Pencil className="h-4 w-4" />
                               重命名
@@ -747,16 +799,8 @@ export function LibraryBrowser() {
                         'hover:bg-secondary',
                         selectedIds.includes(item.id) && 'bg-secondary'
                       )}
-                      onClick={() => select([item.id])}
-                      onDoubleClick={() => {
-                        if (item.kind === 'folder') {
-                          void openFolder(item.id);
-                        } else {
-                          useTabsStore
-                            .getState()
-                            .addTab('preview', { resourceId: item.id, title: item.name });
-                        }
-                      }}
+                      onClick={() => handleItemClick(item)}
+                      onDoubleClick={() => handleItemDoubleClick(item)}
                     >
                       <td className="px-2 py-2">
                         <div className="flex items-center gap-2">
@@ -802,8 +846,14 @@ export function LibraryBrowser() {
           )}
         </div>
 
-        {selectedFile && (
-          <ResourceDetailDrawer resource={selectedFile} onClose={() => select([])} />
+        {detailResource && (
+          <ResourceDetailDrawer
+            resource={detailResource}
+            onClose={() => {
+              setDetailId(null);
+              select([]);
+            }}
+          />
         )}
       </div>
 
