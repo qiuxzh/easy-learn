@@ -1,0 +1,468 @@
+import { memo, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { ChevronLeft, ChevronRight, Loader2, RotateCcw } from 'lucide-react';
+import { ResizeHandle } from '@/components/layout/ResizeHandle';
+import { usePanelWidth } from '@/hooks/use-panel-width';
+import { cn } from '@/lib/utils';
+import type { EpubTocItem, ResourceDetailDTO } from '@shared/types/library';
+import { EpubOutline } from '@/components/preview/viewers/epub/EpubOutline';
+import {
+  getEpubPageWidth,
+  getEpubThemeValues,
+  readStoredEpubTypography,
+  storeEpubTypography,
+  type EpubTypography,
+} from '@/components/preview/viewers/epub/epub-theme';
+import { EpubToolbar, type EpubViewMode } from '@/components/preview/viewers/epub/EpubToolbar';
+import {
+  loadEpubBook,
+  renderEpubChapter,
+  resolveEpubChapterHref,
+  type EpubBookModel,
+} from '@/components/preview/viewers/epub/epub-book';
+
+/**
+ * EPUB 阅读器：自有章节文档渲染。
+ *
+ * 书脊、目录等结构由主进程解析，渲染进程只读取章节内容并转成受控 srcDoc；
+ * 排版、翻页、主题都由本组件拥有，避免第三方分页引擎与阅读器 CSS 互相覆盖。
+ */
+export const EpubViewer = memo(function EpubViewer({
+  detail,
+}: {
+  detail: ResourceDetailDTO;
+}): ReactElement {
+  const url = detail.resource.url;
+  const docMeta = detail.docMeta?.format === 'epub' ? detail.docMeta : null;
+  const sections = docMeta?.sections ?? null;
+  const toc = docMeta?.toc ?? null;
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const objectUrlsRef = useRef<string[]>([]);
+  const pendingFragmentRef = useRef<string | null>(null);
+  const pendingScrollRef = useRef<number | null>(0);
+  const renderTokenRef = useRef(0);
+  const lastRenderedChapterRef = useRef(-1);
+
+  const [book, setBook] = useState<EpubBookModel | null>(null);
+  const [chapterIndex, setChapterIndex] = useState(0);
+  const [srcDoc, setSrcDoc] = useState('');
+  const [frameKey, setFrameKey] = useState(0);
+  const [frameReady, setFrameReady] = useState(false);
+  const [chapterLoading, setChapterLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(url));
+  const [pageInfo, setPageInfo] = useState<{ current: number; total: number } | null>(null);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [tocOpen, setTocOpen] = useState(false);
+  const [mode, setMode] = useState<EpubViewMode>('scroll');
+  const [typography, setTypography] = useState<EpubTypography>(readStoredEpubTypography);
+  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
+
+  const tocWidth = usePanelWidth({
+    storageKey: 'epub-toc-width',
+    defaultWidth: 216,
+    min: 180,
+    max: 360,
+    edge: 'start',
+  });
+
+  useEffect(() => {
+    storeEpubTypography(typography);
+  }, [typography]);
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setIsDark(document.documentElement.classList.contains('dark'));
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
+
+  // 加载 EPUB 包；真正的章节文档在 book/chapter/typography/theme 变化时再生成。
+  useEffect(() => {
+    if (!url || !docMeta) {
+      setLoading(false);
+      setError(!url ? '资料文件不存在' : 'EPUB 缺少结构数据，请重新导入');
+      return;
+    }
+
+    let cancelled = false;
+    let timedOut = false;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      if (cancelled) return;
+      timedOut = true;
+      controller.abort();
+      setError('打开 EPUB 超时，请检查文件是否损坏或过大');
+      setLoading(false);
+    }, 30_000);
+
+    setLoading(true);
+    setError(null);
+    setBook(null);
+    setSrcDoc('');
+    setChapterIndex(0);
+    setFrameKey(value => value + 1);
+    lastRenderedChapterRef.current = -1;
+    pendingFragmentRef.current = null;
+    pendingScrollRef.current = 0;
+
+    const staleUrls = objectUrlsRef.current;
+    objectUrlsRef.current = [];
+    if (staleUrls.length > 0) {
+      window.setTimeout(() => staleUrls.forEach(urlValue => URL.revokeObjectURL(urlValue)), 500);
+    }
+
+    void (async () => {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw new Error(`无法读取资料（${response.status}）`);
+      const nextBook = await loadEpubBook(await response.arrayBuffer(), docMeta);
+      if (cancelled || timedOut) return;
+      setBook(nextBook);
+      setLoading(false);
+    })()
+      .catch(reason => {
+        if (cancelled || controller.signal.aborted || timedOut) return;
+        setError(reason instanceof Error ? reason.message : String(reason));
+        setLoading(false);
+      })
+      .finally(() => window.clearTimeout(timeout));
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [url, reloadKey, docMeta]);
+
+  // 章节文档：一次只渲染一章，排版 CSS 由 renderEpubChapter 统一注入。
+  useEffect(() => {
+    if (!book) return;
+
+    const token = ++renderTokenRef.current;
+    setChapterLoading(true);
+    setFrameReady(false);
+    setPageInfo(null);
+    setPageIndex(0);
+    setError(null);
+
+    if (lastRenderedChapterRef.current === chapterIndex && frameRef.current?.contentWindow) {
+      pendingScrollRef.current = frameRef.current.contentWindow.scrollY;
+    }
+    lastRenderedChapterRef.current = chapterIndex;
+
+    const colors = getEpubThemeValues(typography);
+    const pageWidth = getEpubPageWidth(typography);
+    const rootStyle = getComputedStyle(document.documentElement);
+    const mutedForeground =
+      rootStyle.getPropertyValue('--muted-foreground').trim() || 'rgb(129 133 140)';
+    const scrollbarSize = rootStyle.getPropertyValue('--scrollbar-size').trim() || '8px';
+    const timeout = window.setTimeout(() => {
+      if (token !== renderTokenRef.current) return;
+      renderTokenRef.current += 1;
+      setError('章节排版超时，请重试');
+      setChapterLoading(false);
+    }, 20_000);
+
+    void renderEpubChapter(book, chapterIndex, {
+      backgroundColor: colors.background,
+      foregroundColor: colors.foreground,
+      linkColor: colors.primary,
+      mutedForeground,
+      scrollbarSize,
+      fontSizePx: colors.fontSizePx,
+      lineHeight: colors.lineHeight,
+      pageWidth,
+      dark: isDark,
+      pageMode: mode === 'page',
+    })
+      .then(result => {
+        if (token !== renderTokenRef.current) {
+          result.objectUrls.forEach(urlValue => URL.revokeObjectURL(urlValue));
+          return;
+        }
+
+        const previousUrls = objectUrlsRef.current;
+        objectUrlsRef.current = result.objectUrls;
+        setSrcDoc(result.srcDoc);
+        setFrameKey(value => value + 1);
+        setChapterLoading(false);
+        // 等新 iframe 挂载后再释放旧 blob，避免旧画面闪成裂图。
+        window.setTimeout(
+          () => previousUrls.forEach(urlValue => URL.revokeObjectURL(urlValue)),
+          1000
+        );
+      })
+      .catch(reason => {
+        if (token !== renderTokenRef.current) return;
+        setError(reason instanceof Error ? reason.message : String(reason));
+        setChapterLoading(false);
+      })
+      .finally(() => window.clearTimeout(timeout));
+
+    return () => window.clearTimeout(timeout);
+  }, [book, chapterIndex, typography, isDark, mode]);
+
+  useEffect(() => {
+    return () => {
+      objectUrlsRef.current.forEach(urlValue => URL.revokeObjectURL(urlValue));
+      objectUrlsRef.current = [];
+    };
+  }, []);
+
+  const chapter = book?.chapters[chapterIndex] ?? null;
+  const percentage = book?.chapters.length
+    ? Math.round(((chapterIndex + 1) / book.chapters.length) * 100)
+    : 0;
+
+  const jumpToChapter = useCallback(
+    (index: number, fragment?: string) => {
+      if (!book) return;
+      const bounded = Math.min(book.chapters.length - 1, Math.max(0, index));
+      const sameChapter = bounded === chapterIndex;
+      pendingFragmentRef.current = fragment ?? null;
+      if (sameChapter) {
+        const doc = frameRef.current?.contentDocument;
+        const target = fragment ? doc?.getElementById(fragment) : null;
+        target?.scrollIntoView({ block: 'start' });
+        return;
+      }
+      pendingScrollRef.current = 0;
+      setChapterIndex(bounded);
+    },
+    [book, chapterIndex]
+  );
+
+  const applyPage = useCallback((index: number) => {
+    const doc = frameRef.current?.contentDocument;
+    const track = doc?.getElementById('epub-page-track');
+    if (!track) return;
+
+    const width = Number(track.dataset.pageWidth ?? 0);
+    const gap = Number(track.dataset.pageGap ?? 0);
+    if (!width) return;
+
+    const bounded = Math.max(0, index);
+    track.style.transform = `translateX(${-bounded * (width + gap)}px)`;
+    setPageIndex(bounded);
+    setPageInfo(previous => (previous ? { ...previous, current: bounded + 1 } : previous));
+  }, []);
+
+  const readPageMetrics = useCallback(() => {
+    if (mode !== 'page') {
+      setPageInfo(null);
+      return null;
+    }
+
+    const doc = frameRef.current?.contentDocument;
+    const track = doc?.getElementById('epub-page-track');
+    const sentinel = doc?.getElementById('epub-page-sentinel');
+    if (!track || !sentinel) return null;
+
+    const width = Number(track.dataset.pageWidth ?? 0);
+    const gap = Number(track.dataset.pageGap ?? 0);
+    if (!width) return null;
+
+    const total = Math.max(1, Math.ceil((sentinel.offsetLeft + 1) / (width + gap)));
+    setPageInfo({ current: Math.min(total, pageIndex + 1), total });
+    return { total };
+  }, [mode, pageIndex]);
+
+  const turn = useCallback(
+    (direction: 'prev' | 'next') => {
+      const frame = frameRef.current;
+      if (!book || !frameReady || !frame) return;
+
+      if (mode === 'page') {
+        const metrics = readPageMetrics();
+        if (!metrics) return;
+
+        if (direction === 'next' && pageIndex >= metrics.total - 1) {
+          jumpToChapter(chapterIndex + 1);
+          return;
+        }
+        if (direction === 'prev' && pageIndex <= 0) {
+          jumpToChapter(chapterIndex - 1);
+          return;
+        }
+        applyPage(pageIndex + (direction === 'next' ? 1 : -1));
+        return;
+      }
+
+      jumpToChapter(chapterIndex + (direction === 'next' ? 1 : -1));
+    },
+    [applyPage, book, chapterIndex, frameReady, jumpToChapter, mode, pageIndex, readPageMetrics]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        turn('prev');
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        turn('next');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [turn]);
+
+  const handleFrameLoad = useCallback(() => {
+    setFrameReady(true);
+    setChapterLoading(false);
+
+    const frame = frameRef.current;
+    const frameWindow = frame?.contentWindow;
+    const doc = frame?.contentDocument;
+    if (!frameWindow || !doc) return;
+
+    if (mode === 'page') {
+      applyPage(0);
+      window.requestAnimationFrame(() => readPageMetrics());
+    } else if (pendingFragmentRef.current) {
+      doc.getElementById(pendingFragmentRef.current)?.scrollIntoView({ block: 'start' });
+      pendingFragmentRef.current = null;
+    } else if (pendingScrollRef.current !== null) {
+      frameWindow.scrollTo(0, pendingScrollRef.current);
+      pendingScrollRef.current = null;
+    } else {
+      frameWindow.scrollTo(0, 0);
+    }
+
+    const onFrameKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'ArrowLeft') turn('prev');
+      else if (event.key === 'ArrowRight') turn('next');
+    };
+    frameWindow.addEventListener('keydown', onFrameKeyDown);
+
+    const onFrameScroll = (): void => {
+      readPageMetrics();
+    };
+    frameWindow.addEventListener('scroll', onFrameScroll, { passive: true });
+
+    const onFrameClick = (event: MouseEvent): void => {
+      const anchor = (event.target as Element | null)?.closest('a[href]');
+      if (!anchor || !book) return;
+      const href = anchor.getAttribute('href') ?? '';
+      const target = resolveEpubChapterHref(book, chapterIndex, href);
+      if (!target) return;
+      event.preventDefault();
+      jumpToChapter(target.chapterIndex, target.fragment);
+    };
+    doc.addEventListener('click', onFrameClick);
+  }, [applyPage, book, chapterIndex, jumpToChapter, mode, readPageMetrics, turn]);
+
+  const jumpTo = useCallback(
+    (item: EpubTocItem, sectionIndex: number | null) => {
+      const index = sectionIndex ?? item.sectionIndex;
+      if (index === undefined || index === null) return;
+      const fragment = item.href?.includes('#') ? item.href.split('#')[1] : undefined;
+      jumpToChapter(index, fragment);
+    },
+    [jumpToChapter]
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <EpubToolbar
+        tocOpen={tocOpen}
+        onToggleToc={() => setTocOpen(value => !value)}
+        mode={mode}
+        onModeChange={setMode}
+        title={chapter?.title ?? ''}
+        percentage={percentage}
+        pageLabel={
+          mode === 'page' && pageInfo ? `${pageInfo.current} / ${pageInfo.total} 页` : undefined
+        }
+        typography={typography}
+        onTypographyChange={setTypography}
+      />
+
+      <div className="flex min-h-0 flex-1">
+        {tocOpen && (
+          <>
+            <aside style={{ width: tocWidth.width }} className="shrink-0 overflow-hidden">
+              <EpubOutline
+                toc={toc}
+                sections={sections}
+                currentSectionIndex={chapterIndex}
+                onJump={jumpTo}
+                onClose={() => setTocOpen(false)}
+              />
+            </aside>
+            <ResizeHandle label="调整目录宽度" onResize={tocWidth.resize} />
+          </>
+        )}
+
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+          <div className="relative min-h-0 flex-1 overflow-hidden">
+            <iframe
+              ref={frameRef}
+              key={frameKey}
+              title={chapter?.title ?? detail.resource.name}
+              sandbox="allow-same-origin"
+              srcDoc={srcDoc}
+              className={cn('h-full w-full border-0 bg-background', !frameReady && 'invisible')}
+              onLoad={handleFrameLoad}
+            />
+
+            <button
+              type="button"
+              title={mode === 'page' ? '上一页' : '上一章'}
+              aria-label={mode === 'page' ? '上一页' : '上一章'}
+              disabled={loading || chapterLoading || !frameReady}
+              className="absolute left-2 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-stroke-3 bg-background/90 shadow-sm hover:bg-secondary disabled:opacity-30"
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => turn('prev')}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              title={mode === 'page' ? '下一页' : '下一章'}
+              aria-label={mode === 'page' ? '下一页' : '下一章'}
+              disabled={loading || chapterLoading || !frameReady}
+              className="absolute right-2 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-stroke-3 bg-background/90 shadow-sm hover:bg-secondary disabled:opacity-30"
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => turn('next')}
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+
+            {(loading || chapterLoading) && !error && (
+              <div className="absolute inset-0 z-20 flex items-center justify-center gap-2 bg-background text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {loading ? '正在打开 EPUB…' : '正在排版…'}
+              </div>
+            )}
+
+            {error && (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background px-6 text-center text-sm text-muted-foreground">
+                <span>无法打开 EPUB：{error}</span>
+                <button
+                  type="button"
+                  onClick={() => setReloadKey(value => value + 1)}
+                  className="flex h-8 items-center gap-1.5 rounded-md border border-stroke-3 px-3 text-xs text-foreground hover:bg-secondary"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  重试
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});

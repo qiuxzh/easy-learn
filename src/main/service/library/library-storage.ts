@@ -15,6 +15,9 @@ export interface LibraryFileStore {
     format: ResourceFormat
   ): { blobPath: string; sizeBytes: number };
 
+  /** 把库内相对路径解析为绝对路径；越界路径返回 null。 */
+  resolveBlob(blobPath: string): string | null;
+
   /** 删除若干库内文件；越界路径直接拒绝，单个失败只记日志。 */
   removeBlobs(blobPaths: readonly (string | null)[]): void;
 }
@@ -60,7 +63,7 @@ export class LibraryStorage implements LibraryFileStore {
   removeBlobs(blobPaths: readonly (string | null)[]): void {
     for (const blobPath of blobPaths) {
       if (!blobPath) continue;
-      const target = this.resolve(blobPath);
+      const target = this.resolveBlob(blobPath);
       if (!target) {
         console.warn('[LibraryStorage] blocked removing path outside library:', blobPath);
         continue;
@@ -74,7 +77,7 @@ export class LibraryStorage implements LibraryFileStore {
   }
 
   /** 把库内相对路径解析为绝对路径；越界时返回 null。 */
-  private resolve(blobPath: string): string | null {
+  resolveBlob(blobPath: string): string | null {
     const target = path.resolve(this.dataDir, blobPath);
     return isInsideDir(this.libraryDir, target) ? target : null;
   }

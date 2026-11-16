@@ -1,8 +1,11 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { TransactionRunner } from '@main/contracts/transaction';
 import type { LibraryFileStore } from '../library-storage';
 import { LibraryService } from '../library-service';
-import { PDF_DOC_META, createEntities, createRepo } from './resource-fixtures';
+import { PDF_DOC_META, createEntities, createRepo, makeEpub } from './resource-fixtures';
 
 function createService(): LibraryService {
   const entities = createEntities();
@@ -12,6 +15,7 @@ function createService(): LibraryService {
     importFile: () => {
       throw new Error('not used');
     },
+    resolveBlob: () => null,
     removeBlobs: () => undefined,
   } as LibraryFileStore;
   const transaction: TransactionRunner = fn => fn();
@@ -75,5 +79,35 @@ describe('LibraryService 资料列表', () => {
 
     expect(() => service.listResources({ folderId: 'md1' })).toThrow('该 id 不是文件夹');
     expect(() => service.listResources({ folderId: 'missing' })).toThrow('文件夹不存在');
+  });
+});
+
+describe('LibraryService 打开资料', () => {
+  it('EPUB 缺少结构数据时在打开阶段补齐并回写', async () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-service-epub-'));
+    const filePath = path.join(rootDir, 'epub-1.epub');
+    fs.writeFileSync(filePath, await makeEpub());
+
+    try {
+      const docMeta = new Map<string, string>();
+      const repo = createRepo(createEntities(), docMeta);
+      const storage = {
+        importFile: () => {
+          throw new Error('not used');
+        },
+        resolveBlob: () => filePath,
+        removeBlobs: () => undefined,
+      } as LibraryFileStore;
+      const transaction: TransactionRunner = fn => fn();
+      const service = new LibraryService({ resourceRepo: repo, storage, transaction });
+
+      const detail = await service.getResource('epub1');
+      if (detail.docMeta?.format !== 'epub') throw new Error('缺少 EPUB 结构数据');
+
+      expect(detail.docMeta.toc?.map(item => item.title)).toEqual(['第一章 起点', '第二章 继续']);
+      expect(docMeta.has('epub1')).toBe(true);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
   });
 });

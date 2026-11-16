@@ -56,6 +56,9 @@ function parseEpubTocItem(value: unknown): EpubTocItem | null {
   if (typeof candidate.title !== 'string') return null;
   if (typeof candidate.level !== 'number') return null;
   if (candidate.href !== undefined && typeof candidate.href !== 'string') return null;
+  if (candidate.sectionIndex !== undefined && typeof candidate.sectionIndex !== 'number') {
+    return null;
+  }
 
   const item: EpubTocItem = {
     id: candidate.id,
@@ -63,6 +66,7 @@ function parseEpubTocItem(value: unknown): EpubTocItem | null {
     level: candidate.level,
   };
   if (typeof candidate.href === 'string') item.href = candidate.href;
+  if (typeof candidate.sectionIndex === 'number') item.sectionIndex = candidate.sectionIndex;
 
   if (candidate.subitems !== undefined) {
     const subitems = parseEpubToc(candidate.subitems);

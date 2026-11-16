@@ -208,6 +208,8 @@ export interface EpubTocItem {
   level: number;
   /** 书内位置，形如 `OEBPS/Text/ch1.xhtml#start`。 */
   href?: string;
+  /** 对应的 spine 下标；解析时匹配不到时省略。 */
+  sectionIndex?: number;
   /** 子条目。 */
   subitems?: EpubTocItem[];
 }

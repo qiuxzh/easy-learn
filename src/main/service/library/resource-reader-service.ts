@@ -9,7 +9,6 @@ import type {
   PdfTocItem,
   ResourceFormat,
 } from '@shared/types/library';
-import type { FoliateBook } from '@/components/reader/foliate-types';
 import type { Paths } from '@main/paths';
 import { DomainError } from '@main/domain-error';
 import { log } from '@main/logging';
@@ -17,9 +16,7 @@ import type { ResourceEntity } from '@main/contracts/resource';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
 import type { ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
 import type { AttachmentService } from '@main/service/attachment-service';
-import { collectPlainText } from '@main/service/etl/chunking/html-text';
 import { ocrBlocksToText } from '@main/service/etl/ocr/result';
-import { initFoliatePolyfill } from '@main/service/etl/foliate-polyfill';
 import { readPdfInfo } from '@main/service/etl/pdf/inspect';
 import { readPdfOutline } from '@main/service/etl/pdf/outline';
 import {
@@ -27,16 +24,13 @@ import {
   renderPdfPagePng,
   type PdfTextPage,
 } from '@main/service/etl/pdf/pdf-pages';
-import { parseEpubFromBuffer } from '@shared/utils/book-parser';
+import { EpubArchive } from '@main/utils/epub/epub-parser';
+import { readEpubDocMeta } from '@main/utils/epub/epub-doc-meta';
 import { parseEpubDocMeta, parsePdfDocMeta, patchPdfDocMeta, serializeDocMeta } from './doc-meta';
-import { readEpubDocMeta } from './epub-doc-meta';
 import { readPdfDocMeta } from './pdf-doc-meta';
 
 /** PDF 单次最多返回的页数。 */
 export const MAX_PDF_PAGES_PER_READ = 10;
-
-/** 已解析 EPUB 的内存缓存条数；超出后按插入顺序淘汰最旧的一条。 */
-const EPUB_CACHE_LIMIT = 3;
 
 export interface PdfTocResult {
   pageCount: number;
@@ -75,21 +69,16 @@ export interface PdfPageImageResult {
   image: ImageContent;
 }
 
-/** EPUB 目录项在原始结构上补一个 section 下标。 */
-export interface EpubTocViewItem extends Omit<EpubTocItem, 'subitems'> {
-  sectionIndex?: number;
-  subitems?: EpubTocViewItem[];
-}
-
 /** EPUB 的 section 列表项，附带目录标题。 */
 export interface EpubSectionView extends EpubSectionMeta {
   tocTitle: string | null;
 }
 
+/** EPUB 的目录与 section 视图。 */
 export interface EpubTocResult {
   hasToc: boolean;
   sectionCount: number;
-  toc: EpubTocViewItem[];
+  toc: EpubTocItem[];
   sections: EpubSectionView[];
 }
 
@@ -126,16 +115,13 @@ export interface ResourceReaderServiceDeps {
  * 资料读取服务：读取文档结构与正文。
  *
  * 只做读取，不改资料库；文件按 `resource.blobPath` 从 data 目录读取。
- * EPUB 解析结果按资源 id 缓存在实例里，最多保留 {@link EPUB_CACHE_LIMIT} 份。
+ * EPUB 结构元数据写回 doc_meta；章节正文每次读取时临时打开归档，读完立即释放。
  */
 export class ResourceReaderService {
   private readonly paths: Paths;
   private readonly resourceRepo: ResourceRepo;
   private readonly ocrPageRepo: ResourceOcrPageRepo;
   private readonly attachmentService: AttachmentService;
-
-  /** 已解析的 EPUB，key 是 resourceId。 */
-  private readonly parsedEpubCache = new Map<string, FoliateBook>();
 
   constructor(deps: ResourceReaderServiceDeps) {
     this.paths = deps.paths;
@@ -310,7 +296,7 @@ export class ResourceReaderService {
     const viewToc = this.toEpubTocView(toc, sectionIndexByHref);
 
     const tocTitleBySection = new Map<number, string>();
-    const walk = (items: readonly EpubTocViewItem[]): void => {
+    const walk = (items: readonly EpubTocItem[]): void => {
       for (const item of items) {
         if (item.sectionIndex !== undefined && !tocTitleBySection.has(item.sectionIndex)) {
           tocTitleBySection.set(item.sectionIndex, item.title);
@@ -346,28 +332,30 @@ export class ResourceReaderService {
       throw new DomainError(`sectionIndex 越界：共 ${sections.length} 节`);
     }
 
-    const book = await this.getParsedEpub(resource);
-    const section = book.sections[sectionIndex];
-    if (!section) throw new DomainError('章节不存在');
-    if (!section.createDocument) throw new DomainError('该章节无法读取正文');
-
-    let doc: Document;
+    let archive: EpubArchive;
     try {
-      doc = await section.createDocument();
+      archive = await EpubArchive.open(this.resolveBlob(resource));
     } catch (error) {
-      throw new DomainError(`章节解析失败：${describeError(error)}`);
+      log.error('[ResourceReader] epub parse failed:', resource.id, error);
+      throw new DomainError(`无法解析 EPUB：${describeError(error)}`);
     }
 
-    return {
-      resourceId,
-      name: resource.name,
-      sectionIndex,
-      title: sections[sectionIndex].title,
-      href: section.id,
-      text: extractEpubText(doc),
-      prevSectionIndex: sectionIndex > 0 ? sectionIndex - 1 : null,
-      nextSectionIndex: sectionIndex + 1 < sections.length ? sectionIndex + 1 : null,
-    };
+    try {
+      const text = await archive.readSectionText(sectionIndex);
+
+      return {
+        resourceId,
+        name: resource.name,
+        sectionIndex,
+        title: sections[sectionIndex].title,
+        href: sections[sectionIndex].href,
+        text,
+        prevSectionIndex: sectionIndex > 0 ? sectionIndex - 1 : null,
+        nextSectionIndex: sectionIndex + 1 < sections.length ? sectionIndex + 1 : null,
+      };
+    } finally {
+      archive.dispose();
+    }
   }
 
   /**
@@ -434,28 +422,6 @@ export class ResourceReaderService {
     }
   }
 
-  /** 取解析后的 EPUB；同一资源在实例内只解析一次。 */
-  private async getParsedEpub(resource: ResourceEntity): Promise<FoliateBook> {
-    const cached = this.parsedEpubCache.get(resource.id);
-    if (cached) return cached;
-
-    try {
-      initFoliatePolyfill();
-      const buffer = await fs.promises.readFile(this.resolveBlob(resource));
-      const parsed = await parseEpubFromBuffer(buffer, { copyBlob: true });
-
-      if (this.parsedEpubCache.size >= EPUB_CACHE_LIMIT) {
-        const oldest = this.parsedEpubCache.keys().next().value;
-        if (oldest) this.parsedEpubCache.delete(oldest);
-      }
-      this.parsedEpubCache.set(resource.id, parsed.rawBook);
-      return parsed.rawBook;
-    } catch (error) {
-      log.error('[ResourceReader] epub parse failed:', resource.id, error);
-      throw new DomainError(`无法解析 EPUB：${describeError(error)}`);
-    }
-  }
-
   /** 读 PDF 页数；只补页数，不解析目录。 */
   private async ensurePdfPageCount(resource: ResourceEntity): Promise<number> {
     const cached = parsePdfDocMeta(this.resourceRepo.findDocMeta(resource.id));
@@ -474,13 +440,13 @@ export class ResourceReaderService {
     }
   }
 
-  /** 把目录项映射到 section 下标；匹配不到时省略 `sectionIndex`。 */
+  /** 把目录项映射到 section 下标；href 命中时覆盖，命中不到时保留解析结果。 */
   private toEpubTocView(
     items: readonly EpubTocItem[],
     sectionIndexByHref: ReadonlyMap<string, number>
-  ): EpubTocViewItem[] {
+  ): EpubTocItem[] {
     return items.map(item => {
-      const view: EpubTocViewItem = { ...item };
+      const view: EpubTocItem = { ...item };
       const sectionIndex = item.href ? sectionIndexByHref.get(stripFragment(item.href)) : undefined;
       if (sectionIndex !== undefined) view.sectionIndex = sectionIndex;
       if (item.subitems?.length) {
@@ -517,16 +483,6 @@ export class ResourceReaderService {
 /** EPUB 目录 href 可能带 `#fragment`，映射 section 时只看文件部分。 */
 function stripFragment(href: string): string {
   return href.split('#')[0];
-}
-
-/** @returns 纯文本；块级元素之间保留空行。 */
-function extractEpubText(doc: Document): string {
-  return collectPlainText(doc.documentElement ?? doc)
-    .replace(/\r/g, '')
-    .replace(/[ \t\f\v\u00a0]+/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
 
 function describeError(error: unknown): string {

@@ -16,8 +16,8 @@ import type { ResourceEntity } from '@main/contracts/resource';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
 import type { TransactionRunner } from '@main/contracts/transaction';
 import { DomainError } from '@main/domain-error';
+import { readEpubDocMeta } from '@main/utils/epub/epub-doc-meta';
 import { parseDocMeta, serializeDocMeta } from './doc-meta';
-import { readEpubDocMeta } from './epub-doc-meta';
 import { readPdfDocMeta } from './pdf-doc-meta';
 import type { LibraryFileStore } from './library-storage';
 
@@ -364,14 +364,34 @@ export class LibraryService {
   }
 
   /**
-   * 取单份资料的详情，含 doc_meta 里的目录缓存。
+   * 取单份资料的详情，含 doc_meta 里的结构元数据。
    *
    * 列表 DTO 不带 docMeta，只有预览页打开资料时才读这一份。
-   * 缓存的 format 与资源当前 format 不一致说明文件被同名替换过，直接作废。
+   * 已有元数据的 format 与资源当前 format 不一致时说明文件被同名替换过，直接作废。
+   * EPUB 缺少目录或 section 列表时在这里补解析并回写，预览与 AI 读取共用同一份结构。
    */
-  getResource(id: string): ResourceDetailDTO {
+  async getResource(id: string): Promise<ResourceDetailDTO> {
     const entity = this.getEntity(id);
-    const cached = parseDocMeta(this.resourceRepo.findDocMeta(id));
+    let cached = parseDocMeta(this.resourceRepo.findDocMeta(id));
+    if (cached && cached.format !== entity.format) cached = null;
+
+    if (
+      entity.format === 'epub' &&
+      (!cached || cached.format !== 'epub' || cached.toc === null || cached.sections === null)
+    ) {
+      const filePath = entity.blobPath ? this.storage.resolveBlob(entity.blobPath) : null;
+      if (!filePath) throw new DomainError('EPUB 文件不存在，可能已被移动或删除');
+
+      try {
+        const meta = await readEpubDocMeta(filePath);
+        this.resourceRepo.setDocMeta(id, serializeDocMeta(meta));
+        cached = meta;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new DomainError(`无法解析 EPUB：${reason}`);
+      }
+    }
+
     return {
       resource: this.toDtoWithCounts(entity),
       docMeta: cached && cached.format === entity.format ? cached : null,

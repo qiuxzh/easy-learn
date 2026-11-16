@@ -1,6 +1,8 @@
 import { memo, type ReactElement } from 'react';
 import { FileQuestion } from 'lucide-react';
 import type { ResourceDetailDTO } from '@shared/types/library';
+import { EpubViewer } from './viewers/epub/EpubViewer';
+import { MarkdownViewer } from './viewers/markdown/MarkdownViewer';
 import { PdfViewer } from './viewers/pdf/PdfViewer';
 
 /**
@@ -15,13 +17,16 @@ export const ViewerHost = memo(function ViewerHost({
   detail: ResourceDetailDTO;
 }): ReactElement {
   const { resource } = detail;
-  if (resource.kind !== 'file' || resource.format !== 'pdf') {
+  if (resource.kind !== 'file') {
     return <UnsupportedPreview />;
   }
-  return <PdfViewer detail={detail} />;
+  if (resource.format === 'pdf') return <PdfViewer detail={detail} />;
+  if (resource.format === 'md') return <MarkdownViewer detail={detail} />;
+  if (resource.format === 'epub') return <EpubViewer detail={detail} />;
+  return <UnsupportedPreview />;
 });
 
-/** 首版只做 PDF；其它格式给一个明确的空态，不假装支持。 */
+/** 资料库已支持 PDF / Markdown / EPUB；纯文本等格式暂时没有专用 viewer。 */
 function UnsupportedPreview(): ReactElement {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
