@@ -1,4 +1,4 @@
-import type { ResourceChunkDraft, ResourceOcrPage } from './resource-ocr';
+import type { ResourceChunkDraft, ResourceChunkEntity, ResourceOcrPage } from './resource-ocr';
 
 /** `resource_ocr_page` 的持久化接口。 */
 export interface ResourceOcrPageRepo {
@@ -25,6 +25,9 @@ export interface ResourceChunkRepo {
 
   /** 删除该资源的全部分片。 */
   deleteForResource(resourceId: string): void;
+
+  /** 按分片序号升序读取该资源的全部分片。 */
+  listByResourceId(resourceId: string): ResourceChunkEntity[];
 
   /** 整体替换该资源的分片，返回写入条数。 */
   replaceForResource(resourceId: string, drafts: readonly ResourceChunkDraft[]): number;

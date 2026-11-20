@@ -11,9 +11,12 @@ import {
   MAX_PDF_PAGES_PER_READ,
   type ResourceReaderService,
 } from '@main/service/library/resource-reader-service';
+import type { ResourceRetrievalService } from '@main/service/library/resource-retrieval-service';
 
 const DEFAULT_LIST_LIMIT = 50;
 const MAX_LIST_LIMIT = 200;
+const DEFAULT_SEARCH_TOP_K = 5;
+const MAX_SEARCH_TOP_K = 20;
 
 /** 资料列表的简表列。 */
 const BRIEF_COLUMNS = ['id', 'name', 'kind', 'format', 'sizeBytes'] as const;
@@ -32,6 +35,7 @@ const DETAIL_COLUMNS = [
 export interface ResourceToolDeps {
   libraryService: LibraryService;
   resourceReaderService: ResourceReaderService;
+  resourceRetrievalService: ResourceRetrievalService;
 }
 
 function textResult(value: unknown) {
@@ -139,6 +143,44 @@ export function createResourceTools(deps: ResourceToolDeps): SessionTool[] {
       ];
       if (truncated) meta.push(`nextOffset=${offset + page.length}`);
       return plainTextResult(`# ${meta.join(' ')}\n${toTsv(columns, rows)}`);
+    },
+  });
+
+  const searchTool = defineSessionTool({
+    name: 'resource_search_bm25',
+    description: '在指定资料的正文分片里按关键词检索，返回命中的片段、位置与相关度。',
+    promptSnippet: '按关键词检索资料正文',
+    promptGuidelines: [
+      '检索给关键词或术语，不要整句提问；结果按相关度降序，命中带位置信息，可据此继续读原文。',
+    ],
+    parameters: Type.Object({
+      resourceId: Type.String({ minLength: 1, description: '资料 id，由 resource_list 返回' }),
+      query: Type.String({ minLength: 1, description: '检索关键词' }),
+      topK: Type.Optional(
+        Type.Integer({
+          minimum: 1,
+          maximum: MAX_SEARCH_TOP_K,
+          description: `最多返回几条，默认 ${DEFAULT_SEARCH_TOP_K}`,
+        })
+      ),
+    }),
+    async execute(_toolCallId, params) {
+      const result = await deps.resourceRetrievalService.search(
+        params.resourceId,
+        params.query,
+        params.topK ?? DEFAULT_SEARCH_TOP_K
+      );
+      if (!result.ok) return plainTextResult(result.message);
+
+      return textResult({
+        total: result.hits.length,
+        results: result.hits.map(hit => ({
+          idx: hit.chunk.idx,
+          locator: hit.chunk.locator,
+          score: Math.round(hit.score * 1000) / 1000,
+          text: hit.chunk.text,
+        })),
+      });
     },
   });
 
@@ -309,6 +351,7 @@ export function createResourceTools(deps: ResourceToolDeps): SessionTool[] {
 
   return [
     listTool,
+    searchTool,
     pdfTocTool,
     pdfTextTool,
     pdfOcrTool,

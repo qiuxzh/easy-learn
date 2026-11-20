@@ -1,7 +1,7 @@
-import { count, eq } from 'drizzle-orm';
+import { asc, count, eq } from 'drizzle-orm';
 import type { DbHandle } from '@main/infra/db/connection';
 import type { ResourceChunkRepo as ResourceChunkRepoContract } from '@main/contracts/resource-ocr-repo';
-import type { ResourceChunkDraft } from '@main/contracts/resource-ocr';
+import type { ResourceChunkDraft, ResourceChunkEntity } from '@main/contracts/resource-ocr';
 import { resourceChunkTable } from '@main/infra/db/schema';
 
 /** 每批写入的分片数；每行 7 个字段。 */
@@ -17,6 +17,15 @@ class ResourceChunkRepo {
       .where(eq(resourceChunkTable.resourceId, resourceId))
       .get();
     return row?.total ?? 0;
+  }
+
+  listByResourceId(resourceId: string): ResourceChunkEntity[] {
+    return this.handle.db
+      .select()
+      .from(resourceChunkTable)
+      .where(eq(resourceChunkTable.resourceId, resourceId))
+      .orderBy(asc(resourceChunkTable.idx))
+      .all();
   }
 
   deleteForResource(resourceId: string): void {

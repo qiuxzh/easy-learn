@@ -23,6 +23,7 @@ import { AttachmentService } from './service/attachment-service';
 import { LibraryService } from './service/library/library-service';
 import { LibraryStorage } from './service/library/library-storage';
 import { ResourceReaderService } from './service/library/resource-reader-service';
+import { ResourceRetrievalService } from './service/library/resource-retrieval-service';
 import { TaskScheduler } from './service/task/task-scheduler';
 import { createTaskWorkspace } from './service/task/task-workspace';
 import { LibraryOcrService } from './service/library/library-ocr-service';
@@ -91,6 +92,9 @@ export function bootstrap(deps: AppDeps): App {
 
   const attachmentStore = createAttachmentStore(deps.paths);
   const repos = createRepos(db);
+  const resourceRetrievalService = new ResourceRetrievalService({
+    chunkRepo: repos.resourceChunkRepo,
+  });
   const attachmentService = new AttachmentService({
     attachmentRepo: repos.attachmentRepo,
     store: attachmentStore,
@@ -99,6 +103,10 @@ export function bootstrap(deps: AppDeps): App {
     resourceRepo: repos.resourceRepo,
     storage: new LibraryStorage(deps.paths),
     transaction: fn => db.transaction(fn),
+    // 资料删除会级联删掉分片，内存索引要同步丢弃，否则被检索过的资料一直占着内存
+    onResourcesDeleted: ids => {
+      for (const id of ids) resourceRetrievalService.invalidate(id);
+    },
   });
   const resourceReaderService = new ResourceReaderService({
     paths: deps.paths,
@@ -115,6 +123,7 @@ export function bootstrap(deps: AppDeps): App {
     pageRepo: repos.resourceOcrPageRepo,
     chunkRepo: repos.resourceChunkRepo,
     attachmentService,
+    onChunksReplaced: resourceId => resourceRetrievalService.invalidate(resourceId),
   });
 
   const taskService = new TaskScheduler({
@@ -132,6 +141,7 @@ export function bootstrap(deps: AppDeps): App {
     pageRepo: repos.resourceOcrPageRepo,
     chunkRepo: repos.resourceChunkRepo,
     taskService: taskService,
+    onChunksDeleted: resourceId => resourceRetrievalService.invalidate(resourceId),
   });
 
   const bookModule = createBookModule({
@@ -150,6 +160,7 @@ export function bootstrap(deps: AppDeps): App {
     attachmentService,
     libraryService,
     resourceReaderService,
+    resourceRetrievalService,
     cardModule,
     modelConfig,
     events,

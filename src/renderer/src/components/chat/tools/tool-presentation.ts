@@ -18,6 +18,7 @@ export interface ToolPresentation {
 export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   // 资料
   resource_list: { label: '查看资料库', summaryFrom: 'query' },
+  resource_search_bm25: { label: '检索资料正文', summaryFrom: 'query' },
   resource_pdf_get_toc: { label: '查看 PDF 目录' },
   resource_pdf_read_text: { label: '读取 PDF 文字层' },
   resource_pdf_read_ocr_text: { label: '读取 PDF OCR 文字' },

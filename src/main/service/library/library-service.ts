@@ -78,6 +78,8 @@ export interface LibraryServiceDeps {
   transaction: TransactionRunner;
   /** 当前时间，测试可覆盖。 */
   now?: () => number;
+  /** 资料被删除后调用，供上层丢弃按 id 缓存的数据；测试可省略。 */
+  onResourcesDeleted?: (resourceIds: readonly string[]) => void;
 }
 
 /** 资料列表的一行；供 AI 工具识别资料与选择读取工具。 */
@@ -113,12 +115,14 @@ export class LibraryService {
   private readonly storage: LibraryFileStore;
   private readonly transaction: TransactionRunner;
   private readonly now: () => number;
+  private readonly onResourcesDeleted: (resourceIds: readonly string[]) => void;
 
   constructor(deps: LibraryServiceDeps) {
     this.resourceRepo = deps.resourceRepo;
     this.storage = deps.storage;
     this.transaction = deps.transaction;
     this.now = deps.now ?? Date.now;
+    this.onResourcesDeleted = deps.onResourcesDeleted ?? (() => {});
   }
 
   /** 列出某目录的直接子项；`parentId` 为 null 表示顶层。 */
@@ -300,6 +304,7 @@ export class LibraryService {
     if (entity.kind !== 'file') throw new DomainError('只能对文件执行删除');
 
     this.transaction(() => this.resourceRepo.deleteByIds([id]));
+    this.onResourcesDeleted([id]);
     this.storage.removeBlobs([entity.blobPath]);
   }
 
@@ -313,7 +318,9 @@ export class LibraryService {
     if (root.kind !== 'folder') throw new DomainError('只能对文件夹执行递归删除');
 
     const subtree = this.collectSubtree(root);
-    this.transaction(() => this.resourceRepo.deleteByIds(subtree.map(item => item.id)));
+    const ids = subtree.map(item => item.id);
+    this.transaction(() => this.resourceRepo.deleteByIds(ids));
+    this.onResourcesDeleted(ids);
     this.storage.removeBlobs(subtree.map(item => item.blobPath));
   }
 

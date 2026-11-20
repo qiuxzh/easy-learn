@@ -4,6 +4,7 @@ import type { ModelConfig } from '@main/contracts/model-config';
 import type { AttachmentService } from '@main/service/attachment-service';
 import type { LibraryService } from '@main/service/library/library-service';
 import type { ResourceReaderService } from '@main/service/library/resource-reader-service';
+import type { ResourceRetrievalService } from '@main/service/library/resource-retrieval-service';
 import type { CardModule } from '@main/service/create-card-module';
 import { createSessionLog } from '@main/agent/common-agent/session-manager';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
@@ -30,6 +31,8 @@ export interface ChatModuleDeps {
   libraryService: LibraryService;
   /** 资料读取服务。 */
   resourceReaderService: ResourceReaderService;
+  /** 资料正文检索服务。 */
+  resourceRetrievalService: ResourceRetrievalService;
   /** 卡片模块。 */
   cardModule: CardModule;
   /** 模型配置来源。 */
@@ -51,6 +54,7 @@ export function createChatModule(deps: ChatModuleDeps): ChatModule {
     ...createResourceTools({
       libraryService: deps.libraryService,
       resourceReaderService: deps.resourceReaderService,
+      resourceRetrievalService: deps.resourceRetrievalService,
     }),
     ...createFlashcardTools({ cardService: deps.cardModule.cardService }),
   ]);

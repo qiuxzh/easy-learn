@@ -25,6 +25,8 @@ export interface LibraryOcrServiceDeps {
   taskService: TaskScheduler;
   /** 读取 PDF 元数据；测试可替换。 */
   inspect?: (filePath: string) => Promise<PdfInfo>;
+  /** 分片被清空后调用，供上层丢弃按资料缓存的索引；测试可省略。 */
+  onChunksDeleted?: (resourceId: string) => void;
 }
 
 /**
@@ -40,6 +42,7 @@ export class LibraryOcrService {
   private readonly chunkRepo: ResourceChunkRepo;
   private readonly taskService: TaskScheduler;
   private readonly inspect: (filePath: string) => Promise<PdfInfo>;
+  private readonly onChunksDeleted: (resourceId: string) => void;
   /** 正在启动的资源 id；挡住两次 IPC 同时入队。 */
   private readonly starting = new Set<string>();
 
@@ -51,6 +54,7 @@ export class LibraryOcrService {
     this.chunkRepo = deps.chunkRepo;
     this.taskService = deps.taskService;
     this.inspect = deps.inspect ?? readPdfInfo;
+    this.onChunksDeleted = deps.onChunksDeleted ?? (() => {});
   }
 
   /**
@@ -119,6 +123,7 @@ export class LibraryOcrService {
           this.pageRepo.deletePages(resourceId);
           this.chunkRepo.deleteForResource(resourceId);
         });
+        this.onChunksDeleted(resourceId);
       }
 
       const task = this.taskService.enqueue({

@@ -37,6 +37,8 @@ export interface LibraryOcrTaskDeps {
   pageRepo: ResourceOcrPageRepo;
   chunkRepo: ResourceChunkRepo;
   attachmentService: AttachmentService;
+  /** 分片整体替换后调用，供上层丢弃按资料缓存的索引；测试可省略。 */
+  onChunksReplaced?: (resourceId: string) => void;
 }
 
 /**
@@ -237,6 +239,7 @@ async function replaceChunks(deps: LibraryOcrTaskDeps, resourceId: string): Prom
   try {
     const drafts = await chunkResource(createPdfSource(report));
     deps.chunkRepo.replaceForResource(resourceId, drafts);
+    deps.onChunksReplaced?.(resourceId);
   } catch (error) {
     throw new TaskFailure('FAILED', `文字提取完成，但分片失败：${toError(error).message}`, true);
   }
