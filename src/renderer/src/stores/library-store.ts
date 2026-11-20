@@ -2,13 +2,14 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import type {
   ImportFilesResult,
+  ResourceChunkStateDTO,
   ResourceDTO,
   ResourceFormat,
   ResourcePathItem,
   ResourceSort,
+  ResourceStateDTO,
   SortDirection,
 } from '@shared/types/library';
-import type { ResourceOcrStateDTO } from '@shared/types/ocr';
 
 /** 资料库当前打开的真实目录；根目录的 parentId 为 null。 */
 export interface LibraryLocation {
@@ -77,12 +78,14 @@ interface LibraryState {
   lastImport: ImportFilesResult | null;
   /** 目录树结构变化时递增，侧栏据此重新拉取展开的目录。 */
   treeRevision: number;
-  /** 按资源 id 缓存的 OCR 域状态。 */
-  ocrStates: Record<string, ResourceOcrStateDTO>;
-  /** 每个资源的 OCR 状态加载态。 */
-  ocrLoading: Record<string, boolean>;
-  /** 每个资源的 OCR 状态读取错误。 */
-  ocrErrors: Record<string, string | null>;
+  /** 按资源 id 缓存的正文处理状态：识别结果与分片一起读。 */
+  resourceStates: Record<string, ResourceStateDTO>;
+  /** 每个资源的状态加载态。 */
+  stateLoading: Record<string, boolean>;
+  /** 每个资源的状态读取错误。 */
+  stateErrors: Record<string, string | null>;
+  /** 切分动作的失败原因；读取状态失败记在 stateErrors。 */
+  chunkErrors: Record<string, string | null>;
 
   /** 按当前目录重新取数。 */
   load: () => Promise<string | null>;
@@ -115,12 +118,16 @@ interface LibraryState {
   setStarred: (id: string, starred: boolean) => Promise<string | null>;
   /** 读取存储占用。 */
   loadStorageUsage: () => Promise<void>;
-  /** 读取单个资源的 OCR 域状态。 */
-  loadOcrState: (resourceId: string) => Promise<void>;
-  /** 批量读取资源的 OCR 域状态，供列表展示。 */
-  loadOcrStates: (resourceIds: readonly string[]) => Promise<void>;
+  /** 读取单个资料的正文处理状态。 */
+  loadResourceState: (resourceId: string) => Promise<void>;
+  /** 批量读取正文处理状态，供列表展示。 */
+  loadResourceStates: (resourceIds: readonly string[]) => Promise<void>;
   /** 启动识别，返回任务 id。 */
   startOcr: (resourceId: string, restart?: boolean) => Promise<string>;
+  /** 重新切分正文分片，返回切分后的状态。 */
+  chunkResource: (resourceId: string) => Promise<ResourceChunkStateDTO>;
+  /** 启动向量化，返回任务 id。 */
+  embedResource: (resourceId: string, force?: boolean) => Promise<string>;
 }
 
 /** 资料库状态仓库。 */
@@ -143,9 +150,10 @@ export const useLibraryStore = create<LibraryState>()(
     importing: false,
     lastImport: null,
     treeRevision: 0,
-    ocrStates: {},
-    ocrLoading: {},
-    ocrErrors: {},
+    resourceStates: {},
+    stateLoading: {},
+    stateErrors: {},
+    chunkErrors: {},
 
     load: async () => {
       const { view, sort, direction, formats } = get();
@@ -394,60 +402,95 @@ export const useLibraryStore = create<LibraryState>()(
       }
     },
 
-    loadOcrState: async resourceId => {
+    loadResourceState: async resourceId => {
       set(state => {
-        state.ocrLoading[resourceId] = true;
-        state.ocrErrors[resourceId] = null;
+        state.stateLoading[resourceId] = true;
+        state.stateErrors[resourceId] = null;
       });
 
       try {
-        const value = await window.api.library.ocrGetState({ resourceId });
+        const value = await window.api.library.resourceState(resourceId);
         set(state => {
-          state.ocrStates[resourceId] = value;
+          state.resourceStates[resourceId] = value;
         });
       } catch (e) {
         set(state => {
-          state.ocrErrors[resourceId] = String(e);
+          state.stateErrors[resourceId] = String(e);
         });
       } finally {
         set(state => {
-          state.ocrLoading[resourceId] = false;
+          state.stateLoading[resourceId] = false;
         });
       }
     },
 
-    loadOcrStates: async resourceIds => {
+    loadResourceStates: async resourceIds => {
       const ids = [...new Set(resourceIds)];
       if (ids.length === 0) return;
 
       set(state => {
         for (const id of ids) {
-          state.ocrLoading[id] = true;
-          state.ocrErrors[id] = null;
+          state.stateLoading[id] = true;
+          state.stateErrors[id] = null;
         }
       });
 
       try {
-        const values = await window.api.library.ocrGetStates({ resourceIds: ids });
+        const values = await window.api.library.resourceStates({ resourceIds: ids });
         set(state => {
           for (const [resourceId, value] of Object.entries(values)) {
-            state.ocrStates[resourceId] = value;
+            state.resourceStates[resourceId] = value;
           }
         });
       } catch (e) {
         set(state => {
-          for (const id of ids) state.ocrErrors[id] = String(e);
+          for (const id of ids) state.stateErrors[id] = String(e);
         });
       } finally {
         set(state => {
-          for (const id of ids) state.ocrLoading[id] = false;
+          for (const id of ids) state.stateLoading[id] = false;
         });
       }
     },
 
     startOcr: async (resourceId, restart = false) => {
       const { taskId } = await window.api.library.ocrStart({ resourceId, restart });
-      await get().loadOcrState(resourceId);
+      await get().loadResourceState(resourceId);
+      return taskId;
+    },
+
+    chunkResource: async resourceId => {
+      set(state => {
+        state.stateLoading[resourceId] = true;
+        state.chunkErrors[resourceId] = null;
+      });
+
+      try {
+        const value = await window.api.library.chunkStart(resourceId);
+        const current = get().resourceStates[resourceId];
+        if (current) {
+          set(state => {
+            state.resourceStates[resourceId].chunk = value;
+          });
+        } else {
+          await get().loadResourceState(resourceId);
+        }
+        return value;
+      } catch (e) {
+        set(state => {
+          state.chunkErrors[resourceId] = String(e);
+        });
+        throw e;
+      } finally {
+        set(state => {
+          state.stateLoading[resourceId] = false;
+        });
+      }
+    },
+
+    embedResource: async (resourceId, force = false) => {
+      const { taskId } = await window.api.library.embeddingStart({ resourceId, force });
+      await get().loadResourceState(resourceId);
       return taskId;
     },
   }))

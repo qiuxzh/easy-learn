@@ -6,6 +6,7 @@
  */
 export { EpubArchive } from './archive';
 export { readEpubDocMeta } from './doc-meta';
+export { createEpubSource, type EpubSegment } from './source';
 export {
   BLOCK_TAGS,
   TEXTLESS_TAGS,

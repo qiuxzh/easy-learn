@@ -1,4 +1,9 @@
-import type { ResourceChunkDraft, ResourceChunkEntity, ResourceOcrPage } from './resource-ocr';
+import type {
+  ResourceChunkDraft,
+  ResourceChunkEntity,
+  ResourceChunkState,
+  ResourceOcrPage,
+} from './resource-ocr';
 
 /** `resource_ocr_page` 的持久化接口。 */
 export interface ResourceOcrPageRepo {
@@ -11,6 +16,9 @@ export interface ResourceOcrPageRepo {
   /** 已落库的页数。 */
   countPages(resourceId: string): number;
 
+  /** 最近一次写入页块的时间，Unix 毫秒；没有页时为 null。 */
+  latestUpdatedAt(resourceId: string): number | null;
+
   /** 删除指定页；不传时删除该资源的全部页。 */
   deletePages(resourceId: string, pages?: readonly number[]): void;
 
@@ -20,8 +28,8 @@ export interface ResourceOcrPageRepo {
 
 /** `resource_chunk` 的持久化接口。 */
 export interface ResourceChunkRepo {
-  /** 已写入的分片数。 */
-  count(resourceId: string): number;
+  /** 读分片状态：分片数与最近一次写入时间，两者由分片行现算。 */
+  statByResource(resourceId: string): ResourceChunkState;
 
   /** 删除该资源的全部分片。 */
   deleteForResource(resourceId: string): void;

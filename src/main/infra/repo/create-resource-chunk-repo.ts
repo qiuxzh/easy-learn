@@ -1,7 +1,11 @@
-import { asc, count, eq } from 'drizzle-orm';
+import { asc, count, eq, sql } from 'drizzle-orm';
 import type { DbHandle } from '@main/infra/db/connection';
 import type { ResourceChunkRepo as ResourceChunkRepoContract } from '@main/contracts/resource-ocr-repo';
-import type { ResourceChunkDraft, ResourceChunkEntity } from '@main/contracts/resource-ocr';
+import type {
+  ResourceChunkDraft,
+  ResourceChunkEntity,
+  ResourceChunkState,
+} from '@main/contracts/resource-ocr';
 import { resourceChunkTable } from '@main/infra/db/schema';
 
 /** 每批写入的分片数；每行 7 个字段。 */
@@ -10,13 +14,17 @@ const INSERT_BATCH_SIZE = 80;
 class ResourceChunkRepo {
   constructor(private readonly handle: DbHandle) {}
 
-  count(resourceId: string): number {
+  statByResource(resourceId: string): ResourceChunkState {
     const row = this.handle.db
-      .select({ total: count() })
+      .select({
+        chunkCount: count(),
+        chunkedAt: sql<number | null>`MAX(${resourceChunkTable.createdAt})`,
+      })
       .from(resourceChunkTable)
       .where(eq(resourceChunkTable.resourceId, resourceId))
       .get();
-    return row?.total ?? 0;
+
+    return { chunkCount: row?.chunkCount ?? 0, chunkedAt: row?.chunkedAt ?? null };
   }
 
   listByResourceId(resourceId: string): ResourceChunkEntity[] {

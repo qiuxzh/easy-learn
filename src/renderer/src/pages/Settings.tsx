@@ -13,7 +13,7 @@ const SETTINGS_SECTIONS: Array<{ value: SettingsSection; label: string }> = [
   { value: 'general', label: '通用' },
   { value: 'appearance', label: '外观' },
   { value: 'reader', label: '阅读' },
-  { value: 'models', label: '模型' },
+  { value: 'models', label: '向量化' },
   { value: 'ocr', label: '文字提取' },
 ];
 

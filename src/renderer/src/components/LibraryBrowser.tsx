@@ -251,13 +251,17 @@ export function LibraryBrowser() {
   const deleteFolderRecursive = useLibraryStore(s => s.deleteFolderRecursive);
   const setStarred = useLibraryStore(s => s.setStarred);
   const startOcr = useLibraryStore(s => s.startOcr);
-  const loadOcrStates = useLibraryStore(s => s.loadOcrStates);
-  const ocrStates = useLibraryStore(s => s.ocrStates);
+  const loadResourceStates = useLibraryStore(s => s.loadResourceStates);
+  const resourceStates = useLibraryStore(s => s.resourceStates);
   const tasks = useTaskStore(s => s.tasks);
 
   const ocrTasks = useMemo(() => collectOcrTasks(tasks), [tasks]);
-  const pdfIds = useMemo(
-    () => items.filter(item => item.kind === 'file' && item.format === 'pdf').map(item => item.id),
+  // 列表要显示分片数，所以 pdf 与 epub 都要读状态；识别状态仍只在 PDF 上展示。
+  const stateIds = useMemo(
+    () =>
+      items
+        .filter(item => item.kind === 'file' && (item.format === 'pdf' || item.format === 'epub'))
+        .map(item => item.id),
     [items]
   );
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -278,16 +282,16 @@ export function LibraryBrowser() {
   );
 
   useEffect(() => {
-    if (pdfIds.length > 0) void loadOcrStates(pdfIds);
-  }, [pdfIds, loadOcrStates]);
+    if (stateIds.length > 0) void loadResourceStates(stateIds);
+  }, [stateIds, loadResourceStates]);
 
   const previousOcrTaskIds = useRef<Set<string>>(new Set());
   useEffect(() => {
     const current = new Set(tasks.filter(task => task.taskType === 'ocr-pdf').map(task => task.id));
     const hasSettled = [...previousOcrTaskIds.current].some(id => !current.has(id));
     previousOcrTaskIds.current = current;
-    if (hasSettled && pdfIds.length > 0) void loadOcrStates(pdfIds);
-  }, [tasks, pdfIds, loadOcrStates]);
+    if (hasSettled && stateIds.length > 0) void loadResourceStates(stateIds);
+  }, [tasks, stateIds, loadResourceStates]);
 
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -434,9 +438,9 @@ export function LibraryBrowser() {
   function getOcrView(item: ResourceDTO) {
     if (item.kind !== 'file' || item.format !== 'pdf') return null;
     const task = ocrTasks.get(item.id);
-    const state = ocrStates[item.id];
+    const state = resourceStates[item.id];
     const status = resolveOcrStatus(task, state);
-    const progress = resolveOcrProgress(task, state);
+    const progress = resolveOcrProgress(task, state?.ocr);
     return {
       task,
       state,
@@ -826,7 +830,7 @@ export function LibraryBrowser() {
                         {formatDate(item.updatedAt)}
                       </td>
                       <td className="px-2 py-2 text-muted-foreground">
-                        {ocr?.state?.chunkCount ?? '—'}
+                        {resourceStates[item.id]?.chunk.chunkCount ?? '—'}
                       </td>
                       <td className="px-2 py-2 text-muted-foreground">—</td>
                       <td className="px-2 py-2">

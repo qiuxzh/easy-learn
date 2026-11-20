@@ -17,7 +17,11 @@ import { registerTaskHandlers } from './task-handlers';
 export function setupIpcHandlers(app: App): void {
   registerAttachmentHandlers(app.services.attachmentService);
   registerCardHandlers(app.services.cardService);
-  registerLibraryHandlers(app.services.libraryService, app.services.libraryOcrService);
+  registerLibraryHandlers(
+    app.services.libraryService,
+    app.services.libraryOcrService,
+    app.services.resourceEmbeddingService
+  );
   registerTaskHandlers(app.services.taskService);
   registerChatHandlers(app.services.sessionService);
   registerSettingsHandlers(app.configService, app.services.embeddingService);

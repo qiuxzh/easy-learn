@@ -26,6 +26,12 @@ const EMPTY_FORM: EmbeddingModelForm = {
   apiKey: '',
 };
 
+/** 与向量化任务的兜底值保持一致：配置缺省时按这里跑。 */
+const DEFAULT_BATCH_SIZE = 16;
+const DEFAULT_CONCURRENCY = 3;
+const BATCH_SIZE_LIMITS = { min: 1, max: 128 } as const;
+const CONCURRENCY_LIMITS = { min: 1, max: 8 } as const;
+
 /**
  * 向量模型设置：维护 embedding 配置里的模型字典与当前选中项。
  * 条目名称就是字典的键名（名称唯一由这里保证），值里不再重复存一份名称。
@@ -46,6 +52,10 @@ export function EmbeddingModelSettings() {
   const [editingName, setEditingName] = useState<string | null>(null);
   const [form, setForm] = useState<EmbeddingModelForm>(EMPTY_FORM);
   const [testingName, setTestingName] = useState<string | null>(null);
+  const [batchSize, setBatchSize] = useState(String(embedding?.batchSize ?? DEFAULT_BATCH_SIZE));
+  const [concurrency, setConcurrency] = useState(
+    String(embedding?.concurrency ?? DEFAULT_CONCURRENCY)
+  );
 
   /**
    * 写回 embedding 区块。
@@ -56,9 +66,13 @@ export function EmbeddingModelSettings() {
     nextModels: Record<string, EmbeddingModelEntry>,
     nextSelected?: string
   ): Promise<boolean> => {
-    const next: EmbeddingConfig = nextSelected
-      ? { models: nextModels, selected: nextSelected }
-      : { models: nextModels };
+    // 批大小与并发数不属于模型字典，先展开现有配置带上，否则保存模型会把它们一并清掉
+    const next: EmbeddingConfig = {
+      ...useConfigStore.getState().config.embedding,
+      models: nextModels,
+    };
+    if (nextSelected) next.selected = nextSelected;
+    else delete next.selected;
 
     const error = await writeConfig(['embedding'], next);
     if (error) {
@@ -66,6 +80,35 @@ export function EmbeddingModelSettings() {
       return false;
     }
     return true;
+  };
+
+  /** 写回批大小或并发数。 */
+  const writeTuning = (field: 'batchSize' | 'concurrency', value: number): void => {
+    void writeConfig(['embedding', field], value).then(error => {
+      if (error) toast.error(`保存失败：${error}`);
+    });
+  };
+
+  /** 失焦时把数字夹到范围内并写回；非法输入退回默认值。 */
+  const commitTuning = (
+    field: 'batchSize' | 'concurrency',
+    raw: string,
+    fallback: number,
+    limits: { min: number; max: number }
+  ): void => {
+    const parsed = Number.parseInt(raw, 10);
+    const next = Number.isFinite(parsed)
+      ? Math.min(Math.max(parsed, limits.min), limits.max)
+      : fallback;
+    const current =
+      field === 'batchSize'
+        ? (embedding?.batchSize ?? DEFAULT_BATCH_SIZE)
+        : (embedding?.concurrency ?? DEFAULT_CONCURRENCY);
+
+    if (field === 'batchSize') setBatchSize(String(next));
+    else setConcurrency(String(next));
+
+    if (next !== current) writeTuning(field, next);
   };
 
   /** 打开新增表单。 */
@@ -370,6 +413,50 @@ export function EmbeddingModelSettings() {
           </div>
         </div>
       )}
+
+      <div className="mt-4 border-t border-stroke-3 pt-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">批大小</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              每次请求提交的分片数。调小请求次数变多，调大单次调用更容易超时。
+            </p>
+          </div>
+          <Input
+            type="number"
+            min={BATCH_SIZE_LIMITS.min}
+            max={BATCH_SIZE_LIMITS.max}
+            value={batchSize}
+            onChange={event => setBatchSize(event.target.value)}
+            onBlur={() =>
+              commitTuning('batchSize', batchSize, DEFAULT_BATCH_SIZE, BATCH_SIZE_LIMITS)
+            }
+            className="w-20 shrink-0 text-right"
+          />
+        </div>
+      </div>
+
+      <div className="mt-3 border-t border-stroke-3 pt-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">并发数</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              同时进行的请求数。并发过高可能触发服务端限流。
+            </p>
+          </div>
+          <Input
+            type="number"
+            min={CONCURRENCY_LIMITS.min}
+            max={CONCURRENCY_LIMITS.max}
+            value={concurrency}
+            onChange={event => setConcurrency(event.target.value)}
+            onBlur={() =>
+              commitTuning('concurrency', concurrency, DEFAULT_CONCURRENCY, CONCURRENCY_LIMITS)
+            }
+            className="w-20 shrink-0 text-right"
+          />
+        </div>
+      </div>
     </section>
   );
 }

@@ -51,6 +51,15 @@ class ResourceOcrPageRepo {
     return row?.total ?? 0;
   }
 
+  latestUpdatedAt(resourceId: string): number | null {
+    const row = this.handle.db
+      .select({ latest: sql<number | null>`MAX(${resourceOcrPageTable.updatedAt})` })
+      .from(resourceOcrPageTable)
+      .where(eq(resourceOcrPageTable.resourceId, resourceId))
+      .get();
+    return row?.latest ?? null;
+  }
+
   deletePages(resourceId: string, pages?: readonly number[]): void {
     if (!pages) {
       this.handle.db

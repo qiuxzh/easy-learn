@@ -1,3 +1,5 @@
+import type { ResourceOcrStateDTO } from './ocr';
+
 /**
  * 资料库的 IPC 契约。
  *
@@ -250,4 +252,63 @@ export type ResourceDocMeta = PdfDocMeta | EpubDocMeta | MarkdownDocMeta | TextD
 export interface ResourceDetailDTO {
   resource: ResourceDTO;
   docMeta: ResourceDocMeta | null;
+}
+
+/** 一份资料的正文分片状态；分片是检索的最小单位，与识别页各自独立。 */
+export interface ResourceChunkStateDTO {
+  /** 已落库的分片数；0 表示还没有可分片的正文。 */
+  chunkCount: number;
+  /** 最近一次分片的时间，Unix 毫秒；从未分片为 null。 */
+  chunkedAt: number | null;
+  /**
+   * 分片是否早于当前的识别结果。
+   *
+   * 识别页在分片之后又被写入时，分片对应的是旧正文；重新识别会连带清空分片，所以只有增量识别才会走到这里。
+   */
+  stale: boolean;
+}
+
+/**
+ * 一份资料的向量化状态；只统计当前选中的模型。
+ *
+ * 换模型不会删旧模型的向量（旧表仍在注册表里），所以这里只报当前模型的数。
+ */
+export interface ResourceEmbeddingStateDTO {
+  /** 当前选中的向量模型名；未配置或没有选中项时为 null。 */
+  modelLabel: string | null;
+  /** 当前模型下仍能对上现存分片的向量数。 */
+  vectorCount: number;
+  /** 当前模型下最近一次写入向量的时间，Unix 毫秒；从未向量化为 null。 */
+  embeddedAt: number | null;
+  /**
+   * 现有向量是否已经不匹配当前分片。
+   *
+   * 两种情况算过期：分片重建后旧向量还留着，或向量写入早于最近一次重切。
+   */
+  stale: boolean;
+  /**
+   * 其他模型给这份资料留下的向量。
+   *
+   * 换模型后当前模型还没有向量，只看当前模型会显示成「从没做过」；这里把旧模型的
+   * 残留报出来，界面才能说明「这些向量已经用不了」。重新生成成功时会把它们清掉。
+   */
+  previousModel: { label: string; vectorCount: number } | null;
+}
+
+/** 一份资料的正文处理状态：识别结果与分片各自独立，但一起读，省一次 IPC。 */
+export interface ResourceStateDTO {
+  ocr: ResourceOcrStateDTO;
+  chunk: ResourceChunkStateDTO;
+  embedding: ResourceEmbeddingStateDTO;
+}
+
+/** 批量读取正文处理状态的入参。 */
+export interface ResourceStatesInput {
+  resourceIds: string[];
+}
+
+/** 启动向量化；force 为 true 时连已有向量一起重写。 */
+export interface EmbeddingStartInput {
+  resourceId: string;
+  force?: boolean;
 }

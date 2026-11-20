@@ -34,6 +34,14 @@ export interface ResourceChunkEntity {
   createdAt: number;
 }
 
+/** 一个资源的分片状态；由 resource_chunk 现算，资源表不保存副本。 */
+export interface ResourceChunkState {
+  /** 已写入的分片数；0 表示还没有可分片的正文。 */
+  chunkCount: number;
+  /** 最近一次写入分片的时间，Unix 毫秒；从未分片为 null。 */
+  chunkedAt: number | null;
+}
+
 /** 服务层沿用领域名；形状与 IPC DTO 一致。 */
 export type ResourceOcrState = ResourceOcrStateDTO;
 

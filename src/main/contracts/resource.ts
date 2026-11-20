@@ -25,6 +25,7 @@ export interface ResourceEntity {
   lastOpenedAt: number | null;
   /** 是否已收藏。 */
   starred: boolean;
+
   /** 创建时间，Unix 毫秒。 */
   createdAt: number;
   /** 最后修改时间，Unix 毫秒。 */

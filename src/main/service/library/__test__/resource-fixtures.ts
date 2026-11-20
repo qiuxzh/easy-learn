@@ -113,6 +113,7 @@ export function createOcrRepo(pages: ResourceOcrPage[] = []): ResourceOcrPageRep
     listPages: (_resourceId, requested) =>
       requested ? pages.filter(page => requested.includes(page.page)) : pages,
     countPages: () => pages.length,
+    latestUpdatedAt: () => null,
     deletePages: () => undefined,
     insertMany: () => undefined,
   };

@@ -4,7 +4,7 @@ import type { Paths } from '@main/paths';
 import type { TransactionRunner } from '@main/contracts/transaction';
 import type { ResourceEntity } from '@main/contracts/resource';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
-import type { ResourceChunkRepo, ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
+import type { ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
 import type { ResourceOcrStartResult, ResourceOcrState } from '@main/contracts/resource-ocr';
 import type { TaskEntity } from '@main/contracts/task';
 import type { TaskScheduler } from '@main/service/task/task-scheduler';
@@ -20,13 +20,10 @@ export interface LibraryOcrServiceDeps {
   transaction: TransactionRunner;
   resourceRepo: ResourceRepo;
   pageRepo: ResourceOcrPageRepo;
-  chunkRepo: ResourceChunkRepo;
   /** 任务编排器。 */
   taskService: TaskScheduler;
   /** 读取 PDF 元数据；测试可替换。 */
   inspect?: (filePath: string) => Promise<PdfInfo>;
-  /** 分片被清空后调用，供上层丢弃按资料缓存的索引；测试可省略。 */
-  onChunksDeleted?: (resourceId: string) => void;
 }
 
 /**
@@ -39,10 +36,8 @@ export class LibraryOcrService {
   private readonly transaction: TransactionRunner;
   private readonly resourceRepo: ResourceRepo;
   private readonly pageRepo: ResourceOcrPageRepo;
-  private readonly chunkRepo: ResourceChunkRepo;
   private readonly taskService: TaskScheduler;
   private readonly inspect: (filePath: string) => Promise<PdfInfo>;
-  private readonly onChunksDeleted: (resourceId: string) => void;
   /** 正在启动的资源 id；挡住两次 IPC 同时入队。 */
   private readonly starting = new Set<string>();
 
@@ -51,10 +46,8 @@ export class LibraryOcrService {
     this.transaction = deps.transaction;
     this.resourceRepo = deps.resourceRepo;
     this.pageRepo = deps.pageRepo;
-    this.chunkRepo = deps.chunkRepo;
     this.taskService = deps.taskService;
     this.inspect = deps.inspect ?? readPdfInfo;
-    this.onChunksDeleted = deps.onChunksDeleted ?? (() => {});
   }
 
   /**
@@ -102,7 +95,10 @@ export class LibraryOcrService {
   /**
    * 启动识别。
    *
-   * `restart` 会先清掉旧页块与分片；否则已识别的页会被任务跳过。
+   * `restart` 会先清掉旧页块；否则已识别的页会被任务跳过。
+   *
+   * 分片不在这里清：它由识别任务在全部页落库后整体替换，留着才能在识别期间
+   * 继续供检索，重识别中途失败也不会把原文丢掉。
    *
    * @throws 资料不存在、不是 PDF 或已有识别任务
    */
@@ -119,11 +115,7 @@ export class LibraryOcrService {
     this.starting.add(resourceId);
     try {
       if (options.restart) {
-        this.transaction(() => {
-          this.pageRepo.deletePages(resourceId);
-          this.chunkRepo.deleteForResource(resourceId);
-        });
-        this.onChunksDeleted(resourceId);
+        this.transaction(() => this.pageRepo.deletePages(resourceId));
       }
 
       const task = this.taskService.enqueue({
@@ -162,7 +154,6 @@ export class LibraryOcrService {
       hasTextLayer: isPdf ? (meta?.hasTextLayer ?? null) : null,
       pageCount: isPdf ? (meta?.pageCount ?? null) : null,
       donePages: resource?.kind === 'file' ? this.pageRepo.countPages(resource.id) : 0,
-      chunkCount: resource?.kind === 'file' ? this.chunkRepo.count(resource.id) : 0,
     };
   }
 

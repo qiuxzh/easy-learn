@@ -1,27 +1,12 @@
+import type { ResourceStateDTO } from '@shared/types/library';
 import type { ResourceOcrStateDTO } from '@shared/types/ocr';
 import type { TaskOpFailureReason, TaskSnapshot } from '@shared/types/task';
-
-/** OCR 任务 payload 的最小形状。 */
-export interface OcrTaskPayload {
-  resourceId: string;
-  name?: string;
-}
-
-/** 从任意 task payload 里取 resourceId。 */
-export function readOcrResourceId(payload: unknown): string | null {
-  if (typeof payload !== 'object' || payload === null || !('resourceId' in payload)) return null;
-  const { resourceId } = payload as { resourceId: unknown };
-  return typeof resourceId === 'string' ? resourceId : null;
-}
-
-function isActive(task: TaskSnapshot): boolean {
-  return task.status === 'queued' || task.status === 'running' || task.status === 'paused';
-}
+import { isActiveTask, readTaskResourceId } from './task-payload';
 
 /** 同资源多条任务时，活跃任务优先，其次取创建时间较新的失败任务。 */
 function preferTask(candidate: TaskSnapshot, current: TaskSnapshot): boolean {
-  if (isActive(candidate) && !isActive(current)) return true;
-  if (!isActive(candidate) && isActive(current)) return false;
+  if (isActiveTask(candidate) && !isActiveTask(current)) return true;
+  if (!isActiveTask(candidate) && isActiveTask(current)) return false;
   return candidate.createdAt > current.createdAt;
 }
 
@@ -31,7 +16,7 @@ export function collectOcrTasks(tasks: readonly TaskSnapshot[]): Map<string, Tas
 
   for (const task of tasks) {
     if (task.taskType !== 'ocr-pdf') continue;
-    const resourceId = readOcrResourceId(task.payload);
+    const resourceId = readTaskResourceId(task.payload);
     if (!resourceId) continue;
     const current = map.get(resourceId);
     if (!current || preferTask(task, current)) map.set(resourceId, task);
@@ -50,9 +35,9 @@ export function findOcrTask(
 
   for (const task of tasks) {
     if (task.taskType !== 'ocr-pdf') continue;
-    if (readOcrResourceId(task.payload) !== resourceId) continue;
+    if (readTaskResourceId(task.payload) !== resourceId) continue;
 
-    if (isActive(task)) {
+    if (isActiveTask(task)) {
       if (!active || task.createdAt > active.createdAt) active = task;
     } else if (task.status === 'failed') {
       if (!failed || task.createdAt > failed.createdAt) failed = task;
@@ -80,14 +65,14 @@ export interface OcrProgress {
 /** 任务优先；没有任务时根据已落库页数和分片判断进度。 */
 export function resolveOcrStatus(
   task: TaskSnapshot | undefined,
-  state: ResourceOcrStateDTO | undefined
+  state: ResourceStateDTO | undefined
 ): LibraryOcrStatus {
   if (task) return task.status;
 
-  if (state && state.donePages > 0) {
-    const pagesDone =
-      state.pageCount !== null && state.pageCount > 0 && state.donePages >= state.pageCount;
-    if (pagesDone && state.chunkCount > 0) return 'completed';
+  const ocr = state?.ocr;
+  if (ocr && ocr.donePages > 0) {
+    const pagesDone = ocr.pageCount !== null && ocr.pageCount > 0 && ocr.donePages >= ocr.pageCount;
+    if (pagesDone && (state?.chunk.chunkCount ?? 0) > 0) return 'completed';
     return 'partial';
   }
 

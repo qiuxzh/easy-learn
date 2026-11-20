@@ -94,6 +94,28 @@ export class EpubArchive {
     return readSectionText(this.zip, section.href);
   }
 
+  /**
+   * 按 section 下标读取解析后的文档根元素。
+   *
+   * 返回的 DOM 每次重新解析，节点位置只在本次调用内有效；
+   * 需要节点锚点的调用方（例如切分）必须在同一份 DOM 上完成编码。
+   *
+   * @throws section 越界、缺少内容或 XHTML 无法解析
+   */
+  async readSectionDom(index: number): Promise<Node> {
+    const section = this.sections[index];
+    if (!section) throw new Error(`section 越界：${index}`);
+
+    const html = await readZipText(this.zip, section.href);
+    if (!html) throw new Error(`section 缺少内容：${section.href}`);
+
+    const root = parseHtml(html)?.documentElement;
+    if (!root) throw new Error(`section 无法解析：${section.href}`);
+
+    // xmldom 的节点与 DOM 的 Node 结构一致，但类型来自两套声明，在边界上收窄一次
+    return root as unknown as Node;
+  }
+
   /** 释放 ZIP 数据；之后读取 section 会得到空内容。 */
   dispose(): void {
     // JSZip 没有显式 close；清空引用让 GC 回收。

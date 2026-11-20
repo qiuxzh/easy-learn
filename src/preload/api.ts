@@ -19,6 +19,7 @@ import type {
   CreateFolderInput,
   DeleteFileInput,
   DeleteFolderRecursiveInput,
+  EmbeddingStartInput,
   ImportFilesInput,
   ImportFilesResult,
   ListChildrenInput,
@@ -26,9 +27,12 @@ import type {
   GetResourcePathInput,
   RenameResourceInput,
   ReparentResourceInput,
+  ResourceChunkStateDTO,
   ResourceDTO,
   ResourceDetailDTO,
   ResourcePathItem,
+  ResourceStateDTO,
+  ResourceStatesInput,
   SetStarredInput,
   StorageUsageDTO,
 } from '@shared/types/library';
@@ -53,13 +57,7 @@ import type {
 } from '@shared/types/flashcards';
 import { ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IpcChannel } from '@shared/ipc-channels';
-import type {
-  OcrGetStateInput,
-  OcrGetStatesInput,
-  OcrStartInput,
-  OcrStartResult,
-  ResourceOcrStateDTO,
-} from '@shared/types/ocr';
+import type { OcrStartInput, OcrStartResult } from '@shared/types/ocr';
 import type { TaskEventPayload, TaskIdInput, TaskOpResult, TaskSnapshot } from '@shared/types/task';
 import type {
   ConfigRemoveRequest,
@@ -192,18 +190,22 @@ export const api = {
       >,
     getResource: (id: string) =>
       ipcRenderer.invoke(IpcChannel.Library_GetResource, id) as Promise<ResourceDetailDTO>,
+    resourceState: (id: string) =>
+      ipcRenderer.invoke(IpcChannel.Library_ResourceState, id) as Promise<ResourceStateDTO>,
+    chunkStart: (id: string) =>
+      ipcRenderer.invoke(IpcChannel.Library_ChunkStart, id) as Promise<ResourceChunkStateDTO>,
     deleteFile: (request: DeleteFileInput) =>
       ipcRenderer.invoke(IpcChannel.Library_DeleteFile, request) as Promise<void>,
     deleteFolderRecursive: (request: DeleteFolderRecursiveInput) =>
       ipcRenderer.invoke(IpcChannel.Library_DeleteFolderRecursive, request) as Promise<void>,
-    ocrGetState: (request: OcrGetStateInput) =>
-      ipcRenderer.invoke(IpcChannel.Library_OcrGetState, request) as Promise<ResourceOcrStateDTO>,
-    ocrGetStates: (request: OcrGetStatesInput) =>
-      ipcRenderer.invoke(IpcChannel.Library_OcrGetStates, request) as Promise<
-        Record<string, ResourceOcrStateDTO>
+    resourceStates: (request: ResourceStatesInput) =>
+      ipcRenderer.invoke(IpcChannel.Library_ResourceStates, request) as Promise<
+        Record<string, ResourceStateDTO>
       >,
     ocrStart: (request: OcrStartInput) =>
       ipcRenderer.invoke(IpcChannel.Library_OcrStart, request) as Promise<OcrStartResult>,
+    embeddingStart: (request: EmbeddingStartInput) =>
+      ipcRenderer.invoke(IpcChannel.Library_EmbeddingStart, request) as Promise<{ taskId: string }>,
   },
 
   // 附件（聊天输入）

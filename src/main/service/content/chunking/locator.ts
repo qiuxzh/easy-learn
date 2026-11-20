@@ -9,6 +9,10 @@ import type { AnchorPoint, SegmentInfo } from './types';
 export const LocatorScheme = {
   /** PDF 页级定位：冒号后是页号（从 1 开始），渲染层应跳到该页 */
   pdf: 'pdf:',
+  /** EPUB 字符级定位：`<section 下标>:<节点下标路径>@<文本节点内偏移>` */
+  epubText: 'epubtxt:',
+  /** EPUB 章节级定位：冒号后是 section 下标，用于取不到字符位置时兜底 */
+  epubSection: 'epubsec:',
 } as const;
 
 /**

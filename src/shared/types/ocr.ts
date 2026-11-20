@@ -36,15 +36,6 @@ export interface ResourceOcrStateDTO {
   hasTextLayer: boolean | null;
   pageCount: number | null;
   donePages: number;
-  chunkCount: number;
-}
-
-export interface OcrGetStateInput {
-  resourceId: string;
-}
-
-export interface OcrGetStatesInput {
-  resourceIds: string[];
 }
 
 export interface OcrStartInput {

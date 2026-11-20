@@ -18,7 +18,7 @@ function createChunk(resourceId: string, idx: number, text: string): ResourceChu
 /** 只实现检索用到的方法；测试直接改传进来的数组来模拟分片变化。 */
 function createFakeChunkRepo(rows: ResourceChunkEntity[]): ResourceChunkRepo {
   return {
-    count: () => rows.length,
+    statByResource: () => ({ chunkCount: rows.length, chunkedAt: rows.at(-1)?.createdAt ?? null }),
     deleteForResource: () => {},
     listByResourceId: () => rows,
     replaceForResource: () => 0,

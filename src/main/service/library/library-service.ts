@@ -9,16 +9,22 @@ import type {
   ResourceDetailDTO,
   ResourceFormat,
   ResourceListOptions,
+  ResourceChunkStateDTO,
   ResourcePathItem,
   StorageUsageDTO,
 } from '@shared/types/library';
 import type { ResourceEntity } from '@main/contracts/resource';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
+import type { ResourceChunkRepo, ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
 import type { TransactionRunner } from '@main/contracts/transaction';
 import { DomainError } from '@main/domain-error';
-import { readEpubDocMeta } from '@main/service/content/epub';
-import { parseDocMeta, serializeDocMeta } from './doc-meta';
+import { createPdfSource, type DocumentSource } from '@main/service/content/chunking';
+import { EpubArchive, createEpubSource, readEpubDocMeta } from '@main/service/content/epub';
+import { readPdfText } from '@main/service/content/pdf/pdf-pages';
+import { ocrBlocksToText } from '@main/service/etl/ocr/result';
+import { parseDocMeta, parsePdfDocMeta, serializeDocMeta } from './doc-meta';
 import { readPdfDocMeta } from './pdf-doc-meta';
+import { chunkResource as buildChunkDrafts } from './resource-chunking';
 import type { LibraryFileStore } from './library-storage';
 
 /** 扩展名到资料格式：格式就是扩展名本身，只接受白名单内的值。 */
@@ -76,10 +82,16 @@ export interface LibraryServiceDeps {
   storage: LibraryFileStore;
   /** 在事务里执行同步逻辑。 */
   transaction: TransactionRunner;
+  /** 正文分片仓储。 */
+  chunkRepo: ResourceChunkRepo;
+  /** 识别页仓储；重新分片时优先用识别出的文字。 */
+  pageRepo: ResourceOcrPageRepo;
   /** 当前时间，测试可覆盖。 */
   now?: () => number;
   /** 资料被删除后调用，供上层丢弃按 id 缓存的数据；测试可省略。 */
   onResourcesDeleted?: (resourceIds: readonly string[]) => void;
+  /** 分片整体替换后调用，供上层丢弃按资料缓存的索引；测试可省略。 */
+  onChunksReplaced?: (resourceId: string) => void;
 }
 
 /** 资料列表的一行；供 AI 工具识别资料与选择读取工具。 */
@@ -114,15 +126,21 @@ export class LibraryService {
   private readonly resourceRepo: ResourceRepo;
   private readonly storage: LibraryFileStore;
   private readonly transaction: TransactionRunner;
+  private readonly chunkRepo: ResourceChunkRepo;
+  private readonly pageRepo: ResourceOcrPageRepo;
   private readonly now: () => number;
   private readonly onResourcesDeleted: (resourceIds: readonly string[]) => void;
+  private readonly onChunksReplaced: (resourceId: string) => void;
 
   constructor(deps: LibraryServiceDeps) {
     this.resourceRepo = deps.resourceRepo;
     this.storage = deps.storage;
     this.transaction = deps.transaction;
+    this.chunkRepo = deps.chunkRepo;
+    this.pageRepo = deps.pageRepo;
     this.now = deps.now ?? Date.now;
     this.onResourcesDeleted = deps.onResourcesDeleted ?? (() => {});
+    this.onChunksReplaced = deps.onChunksReplaced ?? (() => {});
   }
 
   /** 列出某目录的直接子项；`parentId` 为 null 表示顶层。 */
@@ -246,6 +264,16 @@ export class LibraryService {
         console.error('[LibraryService] import record failed:', sourcePath, e);
         this.storage.removeBlobs([stored.blobPath]);
         rejected.push({ sourcePath, reason: 'RECORD_FAILED' });
+        continue;
+      }
+
+      // 导入即分片；失败只记日志，导入本身仍算成功，用户可在详情里重新分片。
+      if (format === 'pdf' || format === 'epub') {
+        try {
+          await this.chunkResource(id);
+        } catch (e) {
+          console.error('[LibraryService] chunk failed:', sourcePath, e);
+        }
       }
     }
 
@@ -403,6 +431,95 @@ export class LibraryService {
       resource: this.toDtoWithCounts(entity),
       docMeta: cached && cached.format === entity.format ? cached : null,
     };
+  }
+
+  /** 读取一份资料的分片状态；分片数与时间都由分片行现算。 */
+  getChunkState(id: string): ResourceChunkStateDTO {
+    this.getEntity(id);
+    return this.readChunkState(id);
+  }
+
+  /**
+   * 拼出界面要的分片状态，并判断分片是否落后于识别结果。
+   *
+   * 两种落后情形：识别页在分片之后被写入，说明分片切的是旧正文；扫描件的识别页
+   * 当前为空，说明重新识别刚清空旧页，分片还留着等任务整体替换。
+   */
+  private readChunkState(id: string): ResourceChunkStateDTO {
+    const stat = this.chunkRepo.statByResource(id);
+    const latestPageAt = this.pageRepo.latestUpdatedAt(id);
+    const pagesNewer =
+      latestPageAt !== null && stat.chunkedAt !== null && latestPageAt > stat.chunkedAt;
+    // 有文本层的 PDF 分片可能来自文本层，页为空不能说明分片过期
+    const pagesCleared = latestPageAt === null && this.isScannedPdf(id);
+
+    return {
+      ...stat,
+      stale: stat.chunkCount > 0 && stat.chunkedAt !== null && (pagesNewer || pagesCleared),
+    };
+  }
+
+  /** 判断一份资料是不是没有文本层的扫描件；这类资料的正文只可能来自识别页。 */
+  private isScannedPdf(id: string): boolean {
+    const entity = this.resourceRepo.findById(id);
+    if (!entity || entity.format !== 'pdf') return false;
+    return parsePdfDocMeta(this.resourceRepo.findDocMeta(id))?.hasTextLayer === false;
+  }
+
+  /**
+   * 重新切分一份资料的正文，旧分片整体替换。
+   *
+   * 分片只服务检索：正文按段落切成长度相近的片，每片带一个可回到原文的定位串。
+   * 同一份资料重复调用是安全的，结果只取决于源文件与识别结果。
+   *
+   * @param id 资料 id，必须是 PDF 或 EPUB
+   * @returns 切分后的分片状态
+   * @throws 资料不存在、格式不支持、源文件缺失或解析失败
+   */
+  async chunkResource(id: string): Promise<ResourceChunkStateDTO> {
+    const entity = this.getEntity(id);
+    const format = this.fileFormat(entity);
+    if (format !== 'pdf' && format !== 'epub') throw new DomainError('该格式暂不支持正文分片');
+
+    const opened = await this.openChunkSource(entity, format);
+    try {
+      const drafts = await buildChunkDrafts(opened.source);
+      this.chunkRepo.replaceForResource(id, drafts);
+      this.onChunksReplaced(id);
+      return this.readChunkState(id);
+    } finally {
+      opened.dispose();
+    }
+  }
+
+  /**
+   * 准备一份资料的切分文档源，调用方负责切完释放。
+   *
+   * PDF 优先用识别结果：扫描件只有识别页里有文字，有识别页时文本层反而是空的；
+   * 没有识别页才读文本层。EPUB 按 spine 直接解析。
+   */
+  private async openChunkSource(
+    entity: ResourceEntity,
+    format: ResourceFormat
+  ): Promise<{ source: DocumentSource; dispose: () => void }> {
+    const filePath = entity.blobPath ? this.storage.resolveBlob(entity.blobPath) : null;
+    if (!filePath) throw new DomainError('源文件不存在，可能已被移动或删除');
+
+    if (format === 'epub') {
+      const archive = await EpubArchive.open(filePath);
+      return { source: createEpubSource(archive), dispose: () => archive.dispose() };
+    }
+
+    const pages = this.pageRepo.listPages(entity.id);
+    if (pages.length > 0) {
+      const report = {
+        pageCount: pages.length,
+        pages: pages.map(page => ({ page: page.page, text: ocrBlocksToText(page.blocks) })),
+      };
+      return { source: createPdfSource(report), dispose: () => {} };
+    }
+
+    return { source: createPdfSource(await readPdfText(filePath)), dispose: () => {} };
   }
 
   /** 校验列表的文件夹参数；省略表示顶层，指向文件时拒绝。 */

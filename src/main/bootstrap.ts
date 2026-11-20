@@ -2,7 +2,7 @@ import { initDatabase, type DbHandle } from './infra/db/connection';
 import { ConfigService } from './infra/config-service';
 import { createUiEventPublisher } from './infra/create-ui-event-publisher';
 import { createModelConfig } from './infra/create-model-config';
-import { createOcrConfig } from './infra/create-config-slices';
+import { createEmbeddingConfig, createOcrConfig } from './infra/create-config-slices';
 import type { Paths } from './paths';
 import type { UiEventPublisher } from './contracts/ui-event-publisher';
 import type { ModelConfig } from './contracts/model-config';
@@ -22,6 +22,8 @@ import { TaskScheduler } from './service/task/task-scheduler';
 import { createTaskWorkspace } from './service/task/task-workspace';
 import { LibraryOcrService } from './service/library/library-ocr-service';
 import { createLibraryOcrTask } from './service/library/library-ocr-task';
+import { createResourceEmbeddingTask } from './service/library/resource-embedding-task';
+import { ResourceEmbeddingService } from './service/library/resource-embedding-service';
 import { toTaskEventPayload } from './service/task/task-event-mapper';
 
 /** 装配应用需要的底层输入。 */
@@ -45,6 +47,7 @@ export interface AppServices {
   embeddingService: EmbeddingService;
   libraryService: LibraryService;
   libraryOcrService: LibraryOcrService;
+  resourceEmbeddingService: ResourceEmbeddingService;
   sessionService: SessionService;
   taskService: TaskScheduler;
 }
@@ -77,6 +80,7 @@ export function bootstrap(deps: AppDeps): App {
   const db = deps.db ?? initDatabase(deps.paths.databasePath);
 
   const ocrConfig = createOcrConfig(configService);
+  const embeddingConfig = createEmbeddingConfig(configService);
   const modelConfig = deps.modelConfig ?? createModelConfig(configService);
 
   const attachmentStore = createAttachmentStore(deps.paths);
@@ -87,15 +91,6 @@ export function bootstrap(deps: AppDeps): App {
   const attachmentService = new AttachmentService({
     attachmentRepo: repos.attachmentRepo,
     store: attachmentStore,
-  });
-  const libraryService = new LibraryService({
-    resourceRepo: repos.resourceRepo,
-    storage: new LibraryStorage(deps.paths),
-    transaction: fn => db.transaction(fn),
-    // 资料删除会级联删掉分片，内存索引要同步丢弃，否则被检索过的资料一直占着内存
-    onResourcesDeleted: ids => {
-      for (const id of ids) resourceRetrievalService.invalidate(id);
-    },
   });
   const resourceReaderService = new ResourceReaderService({
     paths: deps.paths,
@@ -115,9 +110,18 @@ export function bootstrap(deps: AppDeps): App {
     onChunksReplaced: resourceId => resourceRetrievalService.invalidate(resourceId),
   });
 
+  const resourceEmbeddingTask = createResourceEmbeddingTask({
+    transaction: fn => db.transaction(fn),
+    embeddingConfig,
+    resourceRepo: repos.resourceRepo,
+    chunkRepo: repos.resourceChunkRepo,
+    embedIndexRepo: repos.embedIndexRepo,
+    embedVectorRepo: repos.embedVectorRepo,
+  });
+
   const taskService = new TaskScheduler({
     taskRepo: repos.taskRepo,
-    definitions: [libraryOcrTask],
+    definitions: [libraryOcrTask, resourceEmbeddingTask],
     workspace: createTaskWorkspace(deps.paths.taskWorkDir),
     onEvent: event => events.publish({ type: 'task-event', event: toTaskEventPayload(event) }),
   });
@@ -128,9 +132,32 @@ export function bootstrap(deps: AppDeps): App {
     transaction: fn => db.transaction(fn),
     resourceRepo: repos.resourceRepo,
     pageRepo: repos.resourceOcrPageRepo,
-    chunkRepo: repos.resourceChunkRepo,
     taskService: taskService,
-    onChunksDeleted: resourceId => resourceRetrievalService.invalidate(resourceId),
+  });
+
+  const resourceEmbeddingService = new ResourceEmbeddingService({
+    resourceRepo: repos.resourceRepo,
+    chunkRepo: repos.resourceChunkRepo,
+    embedIndexRepo: repos.embedIndexRepo,
+    embedVectorRepo: repos.embedVectorRepo,
+    embeddingConfig,
+    taskService,
+  });
+
+  const libraryService = new LibraryService({
+    resourceRepo: repos.resourceRepo,
+    storage: new LibraryStorage(deps.paths),
+    transaction: fn => db.transaction(fn),
+    chunkRepo: repos.resourceChunkRepo,
+    pageRepo: repos.resourceOcrPageRepo,
+    // 资料删除会级联删掉分片与识别页，内存索引与向量表要同步清理：
+    // 前者按 id 缓存，后者是运行时表、没有外键级联
+    onResourcesDeleted: ids => {
+      for (const id of ids) resourceRetrievalService.invalidate(id);
+      resourceEmbeddingService.dropVectors(ids);
+    },
+    // 导入与手动重切都会替换分片，同样要丢弃按资料缓存的索引
+    onChunksReplaced: resourceId => resourceRetrievalService.invalidate(resourceId),
   });
 
   const cardModule = createCardModule({ repos });
@@ -155,6 +182,7 @@ export function bootstrap(deps: AppDeps): App {
       embeddingService: new EmbeddingService(),
       libraryService,
       libraryOcrService,
+      resourceEmbeddingService,
       sessionService: chatModule.sessionService,
       taskService,
     },

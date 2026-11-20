@@ -29,6 +29,13 @@ export const EmbeddingConfigSchema = Type.Object({
    * 这里刻意不做「取第一个」的兜底：那会让使用方与设置页的显示不一致。
    */
   selected: Type.Optional(Type.String({ minLength: 1 })),
+  /**
+   * 一次请求提交多少个分片。
+   * 缺省走任务里的兜底值；界面只做夹取，不做单位换算。
+   */
+  batchSize: Type.Optional(Type.Number({ minimum: 1, maximum: 128 })),
+  /** 同时在跑的请求数；过高容易被服务端限流。 */
+  concurrency: Type.Optional(Type.Number({ minimum: 1, maximum: 8 })),
 });
 
 /** 单个向量模型的配置类型（不含名称，名称在字典的键上）。 */

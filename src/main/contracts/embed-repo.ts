@@ -5,6 +5,7 @@ import type {
   InsertVectorRow,
   VectorCountBySource,
   VectorSearchHit,
+  VectorSourceStat,
   VectorTableRef,
 } from './embed';
 
@@ -32,6 +33,10 @@ export interface EmbedVectorRepo {
   insertBatch(ref: VectorTableRef, rows: readonly InsertVectorRow[]): void;
   /** 某个资源已有的向量数。 */
   countBySource(tableName: string, sourceId: string): number;
+  /** 某个来源的统计，含仍与分片对得上的行数与最近写入时间。 */
+  statBySource(tableName: string, sourceId: string, sourceType: EmbedSourceType): VectorSourceStat;
+  /** 某个来源已写过向量的分片 id，用于跳过已完成的部分。 */
+  listChunkIds(tableName: string, sourceId: string, sourceType: EmbedSourceType): string[];
   /** 按资源聚合向量数。 */
   aggregateBySource(tableName: string): VectorCountBySource[];
   /** 在向量表里检索。 */
@@ -43,4 +48,6 @@ export interface EmbedVectorRepo {
   ): VectorSearchHit[];
   /** 删除某个资源的全部向量。 */
   deleteBySource(tableName: string, sourceType: EmbedSourceType, sourceId: string): void;
+  /** 删除某个来源下分片已不存在的向量，返回删除的行数。 */
+  deleteOrphans(tableName: string, sourceId: string, sourceType: EmbedSourceType): number;
 }

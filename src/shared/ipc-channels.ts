@@ -51,12 +51,16 @@ export enum IpcChannel {
   Library_GetResourcePath = 'library:getResourcePath',
   /** 取单个资料详情，含 doc_meta 里的目录缓存 */
   Library_GetResource = 'library:getResource',
-  /** 读取一个资料的识别状态 */
-  Library_OcrGetState = 'library:ocrGetState',
-  /** 批量读取资料的识别状态，供列表展示 */
-  Library_OcrGetStates = 'library:ocrGetStates',
+  /** 读取一份资料的正文处理状态（识别 + 分片） */
+  Library_ResourceState = 'library:resourceState',
+  /** 重新切分一份资料的正文分片 */
+  Library_ChunkStart = 'library:chunkStart',
+  /** 批量读取正文处理状态，供列表展示 */
+  Library_ResourceStates = 'library:resourceStates',
   /** 启动识别；`restart` 为 true 时清掉旧页块与分片 */
   Library_OcrStart = 'library:ocrStart',
+  /** 按当前分片生成向量；重新触发时覆盖旧向量 */
+  Library_EmbeddingStart = 'library:embeddingStart',
 
   // 后台任务（任务编排器）
   /** 全部任务：排队、运行、暂停与失败 */

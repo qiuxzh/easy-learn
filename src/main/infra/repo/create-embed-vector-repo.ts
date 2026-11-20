@@ -1,18 +1,29 @@
+import { getTableName } from 'drizzle-orm';
 import type {
   EmbedSourceType,
   InsertVectorRow,
   VectorCountBySource,
   VectorSearchHit,
+  VectorSourceStat,
   VectorTableRef,
 } from '@main/contracts/embed';
 import type { EmbedVectorRepo as EmbedVectorRepoContract } from '@main/contracts/embed-repo';
 import type { DbHandle } from '@main/infra/db/connection';
 import { buildVectorTableNames, encodeVector } from '@main/infra/embedding-identity';
 import { assertVectorExtensionReady } from '@main/infra/db/vector-extension';
+import { resourceChunkTable } from '@main/infra/db/schema';
 import { VECTOR_DISTANCE } from '@shared/utils/embedding-identity';
 
 /** 一行向量的字节数（Float32）。 */
 const BYTES_PER_ELEMENT = 4;
+
+/**
+ * 分片表的物理表名。
+ *
+ * 向量的文档标识就是分片 id，判断「向量还对不对得上正文」要回这张表查；
+ * 两者在同一层基础设施里，直接按表名关联即可，不必绕到服务层。
+ */
+const CHUNK_TABLE = getTableName(resourceChunkTable);
 
 /**
  * 向量列的列名与存储类型。
@@ -130,6 +141,44 @@ class EmbedVectorRepo {
     return row?.count ?? 0;
   }
 
+  /**
+   * 某个来源的统计。
+   *
+   * 用 LEFT JOIN 一次拿到三个数：总行数、文档仍在的行数、最近写入时间。
+   * 分片重建后旧向量按用户的选择保留，所以「总行数 > 文档仍在的行数」就是过期的证据。
+   */
+  statBySource(tableName: string, sourceId: string, sourceType: EmbedSourceType): VectorSourceStat {
+    const row = this.handle.sqlite
+      .prepare(
+        `SELECT
+           COUNT(*) AS count,
+           COALESCE(SUM(CASE WHEN c.id IS NULL THEN 0 ELSE 1 END), 0) AS liveCount,
+           MAX(v.created_at) AS latestAt
+         FROM ${tableName} v
+         LEFT JOIN ${CHUNK_TABLE} c ON c.id = v.chunk_id
+         WHERE v.source_type = ? AND v.source_id = ?`
+      )
+      .get(sourceType, sourceId) as
+      | { count: number; liveCount: number; latestAt: number | null }
+      | undefined;
+
+    return {
+      count: row?.count ?? 0,
+      liveCount: row?.liveCount ?? 0,
+      latestAt: row?.latestAt ?? null,
+    };
+  }
+
+  /** 某个来源已经写过向量的分片 id；重跑时据此跳过已完成的部分。 */
+  listChunkIds(tableName: string, sourceId: string, sourceType: EmbedSourceType): string[] {
+    const rows = this.handle.sqlite
+      .prepare(
+        `SELECT chunk_id AS chunkId FROM ${tableName} WHERE source_type = ? AND source_id = ?`
+      )
+      .all(sourceType, sourceId) as Array<{ chunkId: string }>;
+    return rows.map(row => row.chunkId);
+  }
+
   /** 一次拿到全部资源的向量数量，避免按书逐个查询。 */
   aggregateBySource(tableName: string): VectorCountBySource[] {
     return this.handle.sqlite
@@ -182,6 +231,23 @@ class EmbedVectorRepo {
     this.handle.sqlite
       .prepare(`DELETE FROM ${tableName} WHERE source_type = ? AND source_id = ?`)
       .run(sourceType, sourceId);
+  }
+
+  /**
+   * 删除某个来源下分片已不存在的向量，返回删除的行数。
+   *
+   * 分片重建会让旧向量的 chunk_id 失去对应的分片，重跑向量化前先清掉它们，
+   * 否则「已过期」永远挂着、覆盖率也算不准。用子查询而不是 id 列表，避免参数个数随分片数膨胀。
+   */
+  deleteOrphans(tableName: string, sourceId: string, sourceType: EmbedSourceType): number {
+    const info = this.handle.sqlite
+      .prepare(
+        `DELETE FROM ${tableName}
+          WHERE source_type = ? AND source_id = ?
+            AND chunk_id NOT IN (SELECT id FROM ${CHUNK_TABLE} WHERE resource_id = ?)`
+      )
+      .run(sourceType, sourceId, sourceId);
+    return info.changes;
   }
 }
 

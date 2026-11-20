@@ -2,10 +2,37 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { ResourceChunkDraft } from '@main/contracts/resource-ocr';
 import type { TransactionRunner } from '@main/contracts/transaction';
 import type { LibraryFileStore } from '../library-storage';
-import { LibraryService } from '../library-service';
-import { PDF_DOC_META, createEntities, createRepo, makeEpub } from './resource-fixtures';
+import { LibraryService, type LibraryServiceDeps } from '../library-service';
+import {
+  PDF_DOC_META,
+  createEntities,
+  createOcrRepo,
+  createRepo,
+  makeEpub,
+} from './resource-fixtures';
+
+/** 列表与打开资料的用例不碰分片，只补类型所需的空实现。 */
+function createChunkDeps(): Pick<LibraryServiceDeps, 'chunkRepo' | 'pageRepo'> {
+  return {
+    chunkRepo: {
+      statByResource: () => ({ chunkCount: 0, chunkedAt: null }),
+      deleteForResource: () => undefined,
+      listByResourceId: () => [],
+      replaceForResource: () => 0,
+    },
+    pageRepo: {
+      listPageNumbers: () => [],
+      listPages: () => [],
+      countPages: () => 0,
+      latestUpdatedAt: () => null,
+      deletePages: () => undefined,
+      insertMany: () => undefined,
+    },
+  };
+}
 
 function createService(): LibraryService {
   const entities = createEntities();
@@ -20,7 +47,7 @@ function createService(): LibraryService {
   } as LibraryFileStore;
   const transaction: TransactionRunner = fn => fn();
 
-  return new LibraryService({ resourceRepo: repo, storage, transaction });
+  return new LibraryService({ resourceRepo: repo, storage, transaction, ...createChunkDeps() });
 }
 
 describe('LibraryService 资料列表', () => {
@@ -99,7 +126,12 @@ describe('LibraryService 打开资料', () => {
         removeBlobs: () => undefined,
       } as LibraryFileStore;
       const transaction: TransactionRunner = fn => fn();
-      const service = new LibraryService({ resourceRepo: repo, storage, transaction });
+      const service = new LibraryService({
+        resourceRepo: repo,
+        storage,
+        transaction,
+        ...createChunkDeps(),
+      });
 
       const detail = await service.getResource('epub1');
       if (detail.docMeta?.format !== 'epub') throw new Error('缺少 EPUB 结构数据');
@@ -109,5 +141,136 @@ describe('LibraryService 打开资料', () => {
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('LibraryService 正文分片', () => {
+  it('EPUB 按 spine 切分，定位串落到字符级', async () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-service-chunk-'));
+    const filePath = path.join(rootDir, 'epub-1.epub');
+    fs.writeFileSync(filePath, await makeEpub());
+
+    try {
+      const drafts: ResourceChunkDraft[] = [];
+      const invalidated: string[] = [];
+      const service = new LibraryService({
+        resourceRepo: createRepo(createEntities(), new Map()),
+        storage: {
+          importFile: () => {
+            throw new Error('not used');
+          },
+          resolveBlob: () => filePath,
+          removeBlobs: () => undefined,
+        } as LibraryFileStore,
+        transaction: fn => fn(),
+        chunkRepo: {
+          statByResource: () => ({
+            chunkCount: drafts.length,
+            chunkedAt: drafts.length > 0 ? 7 : null,
+          }),
+          deleteForResource: () => {
+            drafts.length = 0;
+          },
+          listByResourceId: () => [],
+          replaceForResource: (_resourceId, next) => {
+            drafts.length = 0;
+            drafts.push(...next);
+            return next.length;
+          },
+        },
+        pageRepo: createOcrRepo(),
+        onChunksReplaced: id => invalidated.push(id),
+      });
+
+      const state = await service.chunkResource('epub1');
+
+      expect(state).toEqual({ chunkCount: 2, chunkedAt: 7, stale: false });
+      expect(invalidated).toEqual(['epub1']);
+      expect(drafts[0].text).toContain('第一章');
+      expect(drafts[0].locator).toMatch(/^epubtxt:0:\d+(\.\d+)*@\d+$/);
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it('识别页比分片新时标记为过期', () => {
+    const service = new LibraryService({
+      resourceRepo: createRepo(createEntities(), new Map()),
+      storage: {
+        importFile: () => {
+          throw new Error('not used');
+        },
+        resolveBlob: () => null,
+        removeBlobs: () => undefined,
+      } as LibraryFileStore,
+      transaction: fn => fn(),
+      chunkRepo: {
+        statByResource: () => ({ chunkCount: 2, chunkedAt: 7 }),
+        deleteForResource: () => undefined,
+        listByResourceId: () => [],
+        replaceForResource: () => 0,
+      },
+      pageRepo: { ...createOcrRepo(), latestUpdatedAt: () => 8 },
+    });
+
+    expect(service.getChunkState('epub1')).toEqual({
+      chunkCount: 2,
+      chunkedAt: 7,
+      stale: true,
+    });
+  });
+
+  it('扫描件的识别页被清空后分片算过期，有文本层的不算', () => {
+    const createScannedService = (hasTextLayer: boolean): LibraryService =>
+      new LibraryService({
+        resourceRepo: createRepo(
+          createEntities(),
+          new Map([
+            [
+              'pdf1',
+              JSON.stringify({
+                format: 'pdf',
+                schemaVersion: 1,
+                pageCount: 120,
+                hasTextLayer,
+                toc: null,
+                pageLabels: null,
+              }),
+            ],
+          ])
+        ),
+        storage: {
+          importFile: () => {
+            throw new Error('not used');
+          },
+          resolveBlob: () => null,
+          removeBlobs: () => undefined,
+        } as LibraryFileStore,
+        transaction: fn => fn(),
+        chunkRepo: {
+          statByResource: () => ({ chunkCount: 2, chunkedAt: 7 }),
+          deleteForResource: () => undefined,
+          listByResourceId: () => [],
+          replaceForResource: () => 0,
+        },
+        pageRepo: { ...createOcrRepo(), latestUpdatedAt: () => null },
+      });
+
+    expect(createScannedService(false).getChunkState('pdf1')).toEqual({
+      chunkCount: 2,
+      chunkedAt: 7,
+      stale: true,
+    });
+    expect(createScannedService(true).getChunkState('pdf1')).toEqual({
+      chunkCount: 2,
+      chunkedAt: 7,
+      stale: false,
+    });
+  });
+
+  it('Markdown 不在分片范围内', async () => {
+    const service = createService();
+
+    await expect(service.chunkResource('md1')).rejects.toThrow('该格式暂不支持正文分片');
   });
 });

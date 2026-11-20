@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ResourceEntity } from '@main/contracts/resource';
-import type { ResourceChunkDraft, ResourceOcrPage } from '@main/contracts/resource-ocr';
+import type { ResourceOcrPage } from '@main/contracts/resource-ocr';
 import type { PdfInfo } from '@main/service/content/pdf/inspect';
-import type { ResourceChunkRepo, ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
+import type { ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
 import type { TaskEntity } from '@main/contracts/task';
 import type { Paths } from '@main/paths';
@@ -94,15 +94,6 @@ function createFakePageRepo(initial: number[] = []): ResourceOcrPageRepo & {
   } as unknown as ResourceOcrPageRepo & { pages: Set<number>; deletedAll: boolean };
 }
 
-function createFakeChunkRepo(): ResourceChunkRepo & { deleted: boolean } {
-  return {
-    deleted: false,
-    count: () => 0,
-    deleteForResource: () => {},
-    replaceForResource: (_id: string, drafts: readonly ResourceChunkDraft[]) => drafts.length,
-  } as unknown as ResourceChunkRepo & { deleted: boolean };
-}
-
 function createFakeTaskService(tasks: TaskEntity[] = []): TaskScheduler & {
   enqueued: Array<{ taskType: string; payload: unknown }>;
   cancelled: string[];
@@ -137,7 +128,6 @@ function createService(options: {
 }) {
   const resourceRepo = createFakeResourceRepo(options.resource ?? createResource());
   const pageRepo = createFakePageRepo(options.pages ?? []);
-  const chunkRepo = createFakeChunkRepo();
   const taskService = createFakeTaskService(options.tasks ?? []);
   const inspect =
     options.inspect ??
@@ -148,12 +138,11 @@ function createService(options: {
     transaction: fn => fn(),
     resourceRepo,
     pageRepo,
-    chunkRepo,
     taskService,
     inspect,
   });
 
-  return { service, resourceRepo, pageRepo, chunkRepo, taskService, inspect };
+  return { service, resourceRepo, pageRepo, taskService, inspect };
 }
 
 describe('LibraryOcrService 状态', () => {
@@ -179,7 +168,6 @@ describe('LibraryOcrService 状态', () => {
       hasTextLayer: false,
       pageCount: 20,
       donePages: 0,
-      chunkCount: 0,
     });
     const written = vi.mocked(resourceRepo.setDocMeta).mock.calls[0]?.[1];
     expect(typeof written).toBe('string');
@@ -243,7 +231,7 @@ describe('LibraryOcrService 启动', () => {
     await expect(service.start('r-1')).rejects.toThrow('已有识别任务');
   });
 
-  it('restart 会清掉旧页与分片', async () => {
+  it('restart 只清旧页块，分片留给识别任务整体替换', async () => {
     const { service, pageRepo } = createService({ pages: [1, 2, 3] });
 
     await service.start('r-1', { restart: true });

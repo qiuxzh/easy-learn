@@ -59,7 +59,7 @@ export class ResourceRetrievalService {
 
   /** 在指定资料中检索；没有分片时返回失败原因。 */
   async search(resourceId: string, query: string, topK: number): Promise<ResourceSearchResult> {
-    if (this.chunkRepo.count(resourceId) === 0) {
+    if (this.chunkRepo.statByResource(resourceId).chunkCount === 0) {
       return { ok: false, message: '这份资料还没有可检索的正文分片' };
     }
 

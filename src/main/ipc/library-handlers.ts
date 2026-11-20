@@ -3,6 +3,7 @@ import type {
   CreateFolderInput,
   DeleteFileInput,
   DeleteFolderRecursiveInput,
+  EmbeddingStartInput,
   ImportFilesInput,
   ImportFilesResult,
   ListChildrenInput,
@@ -10,23 +11,56 @@ import type {
   GetResourcePathInput,
   RenameResourceInput,
   ReparentResourceInput,
+  ResourceStateDTO,
+  ResourceStatesInput,
   SetStarredInput,
 } from '@shared/types/library';
-import type { OcrGetStateInput, OcrGetStatesInput, OcrStartInput } from '@shared/types/ocr';
+import type { OcrStartInput } from '@shared/types/ocr';
 import type { LibraryService } from '@main/service/library/library-service';
 import type { LibraryOcrService } from '@main/service/library/library-ocr-service';
+import type { ResourceEmbeddingService } from '@main/service/library/resource-embedding-service';
 import { pickLibraryFiles } from './dialogs';
 import { registerDirectHandler } from './register-handler';
 
 /**
- * 注册资料库与资料 OCR 相关通道。
+ * 注册资料库与正文处理相关通道。
  *
  * 业务失败以领域错误抛给渲染层；导入是唯一的批量入口，单条失败通过结果里的 `rejected` 返回。
  *
  * @param library 装配根持有的资料库服务
  * @param ocr 装配根持有的资料 OCR 服务
+ * @param embedding 装配根持有的向量化服务
  */
-export function registerLibraryHandlers(library: LibraryService, ocr: LibraryOcrService): void {
+export function registerLibraryHandlers(
+  library: LibraryService,
+  ocr: LibraryOcrService,
+  embedding: ResourceEmbeddingService
+): void {
+  /** 拼出一份资料的正文处理状态；三步各自独立，只在 IPC 边界合并。 */
+  async function readResourceState(id: string): Promise<ResourceStateDTO> {
+    return {
+      ocr: await ocr.getState(id),
+      chunk: library.getChunkState(id),
+      embedding: embedding.getState(id),
+    };
+  }
+
+  /** 批量版本；列表一次拿齐识别状态、分片数与向量数。 */
+  async function readResourceStates(
+    ids: readonly string[]
+  ): Promise<Record<string, ResourceStateDTO>> {
+    const ocrStates = await ocr.getStates(ids);
+    const result: Record<string, ResourceStateDTO> = {};
+    for (const [id, ocrState] of Object.entries(ocrStates)) {
+      result[id] = {
+        ocr: ocrState,
+        chunk: library.getChunkState(id),
+        embedding: embedding.getState(id),
+      };
+    }
+    return result;
+  }
+
   // 列出某目录的直接子项
   registerDirectHandler(IpcChannel.Library_ListChildren, (request: ListChildrenInput) =>
     library.listChildren(request.parentId, request)
@@ -92,18 +126,24 @@ export function registerLibraryHandlers(library: LibraryService, ocr: LibraryOcr
   // 预览页打开资料：取详情；EPUB 缺结构元数据时先补解析
   registerDirectHandler(IpcChannel.Library_GetResource, (id: string) => library.getResource(id));
 
-  // 读取一个资料的识别状态
-  registerDirectHandler(IpcChannel.Library_OcrGetState, (request: OcrGetStateInput) =>
-    ocr.getState(request.resourceId)
-  );
+  // 读取正文处理状态；导入时已分片，这里是详情栏展示用
+  registerDirectHandler(IpcChannel.Library_ResourceState, (id: string) => readResourceState(id));
 
-  // 批量读取资料的识别状态，供列表展示
-  registerDirectHandler(IpcChannel.Library_OcrGetStates, (request: OcrGetStatesInput) =>
-    ocr.getStates(request.resourceIds)
+  // 重新切分正文；旧分片整体替换
+  registerDirectHandler(IpcChannel.Library_ChunkStart, (id: string) => library.chunkResource(id));
+
+  // 批量读取正文处理状态，供列表展示
+  registerDirectHandler(IpcChannel.Library_ResourceStates, (request: ResourceStatesInput) =>
+    readResourceStates(request.resourceIds)
   );
 
   // 启动识别；restart 为 true 时清掉旧页块与分片
   registerDirectHandler(IpcChannel.Library_OcrStart, (request: OcrStartInput) =>
     ocr.start(request.resourceId, { restart: request.restart })
+  );
+
+  // 生成向量；默认只补齐缺的部分，force 为 true 时整份重写
+  registerDirectHandler(IpcChannel.Library_EmbeddingStart, (request: EmbeddingStartInput) =>
+    embedding.start(request)
   );
 }
