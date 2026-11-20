@@ -320,7 +320,7 @@ describe('createOpenAiCompletionsStreamFn', () => {
           role: 'assistant',
           content: [
             { type: 'text', text: '先查一下' },
-            { type: 'toolCall', id: 'call_1', name: 'search_book_bm25', arguments: {} },
+            { type: 'toolCall', id: 'call_1', name: 'search_resource_bm25', arguments: {} },
             { type: 'toolCall', id: 'call_2', name: 'read_image', arguments: {} },
           ],
           api: 'openai-completions',
@@ -332,7 +332,7 @@ describe('createOpenAiCompletionsStreamFn', () => {
         {
           role: 'toolResult',
           toolCallId: 'call_1',
-          toolName: 'search_book_bm25',
+          toolName: 'search_resource_bm25',
           content: [{ type: 'text', text: '片段结果' }],
           isError: false,
           timestamp: 3,

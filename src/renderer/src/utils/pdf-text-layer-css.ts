@@ -6,7 +6,7 @@
  * 宿主页面的样式到不了那里，必须把 CSS 当文本内联进每页的 HTML 骨架。
  *
  * 变量分工：pdf.js 自己只 setProperty 了 --min-font-size、--font-height、--scale-x；
- * --total-scale-factor 与 --scale-round-x/y 由 pdf-book 的渲染函数直接设在 documentElement 上
+ * --total-scale-factor 与 --scale-round-x/y 由 PDF 预览的渲染函数直接设在 documentElement 上
  * （pdf.js 的 setLayerDimensions 会用它们算文字层容器的宽高）。
  *
  * 来源：pdfjs-dist@6.3.289 的 web/pdf_viewer.css 中 .textLayer 块。
@@ -76,7 +76,7 @@ const PDF_TEXT_LAYER_CSS = `
 }
 `;
 
-/** 取出文字层样式，供 pdf-book 拼进每页的 iframe 骨架 */
+/** 取出文字层样式，供 PDF 预览拼进每页的 iframe 骨架 */
 export function buildPdfTextLayerCSS(): string {
   return PDF_TEXT_LAYER_CSS;
 }

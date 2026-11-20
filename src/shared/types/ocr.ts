@@ -1,4 +1,4 @@
-/** OCR 领域的共享类型：页块、运行态与事件。 */
+/** OCR 领域的共享类型：页块与资料的识别状态。 */
 
 /** 识别模型在界面上的展示名。 */
 export const OCR_MODEL_LABEL = 'PaddleOCR-VL-1.6';
@@ -25,43 +25,9 @@ export type OcrTextBlockType =
 export type OcrRect = [number, number, number, number];
 
 /** 一页里的一个块。图片块只记附件 id，不存文件路径。 */
-export type BookPageBlock =
+export type OcrPageBlock =
   | { type: OcrTextBlockType; text: string; bbox: OcrRect | null }
   | { type: 'image'; attachmentId: string; bbox: OcrRect | null };
-
-/** 识别任务的运行阶段。 */
-export type OcrPhase = 'running' | 'cancelling';
-
-/**
- * 识别任务的运行态。
- *
- * 只在内存中，不持久化；未完成的页重新提交即可，不依赖这里恢复。
- */
-export interface OcrRuntime {
-  /** 正在识别哪本书 */
-  bookId: string;
-  phase: OcrPhase;
-  /** 已经落库的页数 */
-  done: number;
-  /** 这本书的总页数 */
-  total: number;
-  /** 服务端已经处理完的页数（含还没落库的），用于让进度在块内也动起来 */
-  extracted: number;
-}
-
-/** 命令类接口的统一返回。 */
-export interface OcrCommandResult {
-  success: boolean;
-  /** 失败原因，成功时不存在 */
-  error?: string;
-}
-
-/** 主进程推给渲染层的事件。 */
-export type OcrEvent =
-  /** 运行态变化；没有任务时为 null */
-  | { kind: 'runtime'; runtime: OcrRuntime | null }
-  /** 一次识别结束，界面据此重新拉取书籍 */
-  | { kind: 'finished'; bookId: string; success: boolean; cancelled: boolean; error?: string };
 
 /** 资料库 OCR 的域状态；任务状态统一从 task-store 读取。 */
 export interface ResourceOcrStateDTO {

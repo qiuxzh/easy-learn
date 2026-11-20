@@ -6,7 +6,7 @@ import { registerHandler } from './register-handler';
 
 /**
  * 未显式传 filters 时使用的默认筛选。
- * 与书籍导入保持一致：应用现在支持 EPUB 与 PDF 两种格式。
+ * 应用目前支持的电子书格式：EPUB 与 PDF。
  */
 const DEFAULT_FILTERS = [
   { name: '电子书', extensions: ['epub', 'pdf'] },

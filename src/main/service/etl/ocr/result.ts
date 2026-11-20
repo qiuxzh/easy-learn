@@ -1,4 +1,4 @@
-import type { BookPageBlock, OcrRect, OcrTextBlockType } from '@shared/types/ocr';
+import type { OcrPageBlock, OcrRect, OcrTextBlockType } from '@shared/types/ocr';
 
 /**
  * 识别引擎无关的 OCR 结果类型。
@@ -39,7 +39,7 @@ export interface OcrPageResult {
 export function mergePageBlocks(
   blocks: OcrTextBlock[],
   images: Array<{ bbox: OcrRect | null; attachmentId: string }>
-): BookPageBlock[] {
+): OcrPageBlock[] {
   const positioned = images
     .map((image, order) => ({
       position: findInsertIndex(blocks, image.bbox),
@@ -49,7 +49,7 @@ export function mergePageBlocks(
     }))
     .sort((left, right) => left.position - right.position || left.order - right.order);
 
-  const merged: BookPageBlock[] = [];
+  const merged: OcrPageBlock[] = [];
   let cursor = 0;
 
   for (const image of positioned) {
@@ -73,9 +73,9 @@ export function mergePageBlocks(
  * 图片块没有文字，跳过；表格块的 text 是 HTML，原样保留。
  * 块数组的顺序就是阅读顺序，不再排序。
  */
-export function ocrBlocksToText(blocks: BookPageBlock[]): string {
+export function ocrBlocksToText(blocks: OcrPageBlock[]): string {
   return blocks
-    .filter((block): block is Extract<BookPageBlock, { text: string }> => block.type !== 'image')
+    .filter((block): block is Extract<OcrPageBlock, { text: string }> => block.type !== 'image')
     .map(block => block.text)
     .join('\n');
 }
@@ -111,6 +111,6 @@ function findInsertIndex(blocks: OcrTextBlock[], bbox: OcrRect | null): number {
   return blocks.length;
 }
 
-function toTextBlock(block: OcrTextBlock): BookPageBlock {
+function toTextBlock(block: OcrTextBlock): OcrPageBlock {
   return { type: block.type, text: block.text, bbox: block.bbox };
 }

@@ -10,7 +10,7 @@ export const resourceOcrPageTable = sqliteTable(
       .references(() => resourceTable.id, { onDelete: 'cascade' }),
     /** 页号，从 1 开始。 */
     page: integer().notNull(),
-    /** 页块 JSON：`BookPageBlock[]`。 */
+    /** 页块 JSON：`OcrPageBlock[]`。 */
     blocks: text().notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

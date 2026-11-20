@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPdfSource } from '@main/service/etl/chunking';
+import { createPdfSource } from '@main/service/content/chunking';
 import { chunkResource } from '../resource-chunking';
 
 /** 造一页足够长的正文，低于单页阈值会被 PDF 文档源整页跳过。 */

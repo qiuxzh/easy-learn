@@ -1,6 +1,6 @@
 import { log } from '@main/logging';
-import { readPdfInfo } from '@main/service/etl/pdf/inspect';
-import { readPdfOutline } from '@main/service/etl/pdf/outline';
+import { readPdfInfo } from '@main/service/content/pdf/inspect';
+import { readPdfOutline } from '@main/service/content/pdf/outline';
 import { DOC_META_SCHEMA_VERSION, type PdfDocMeta } from '@shared/types/library';
 
 /**

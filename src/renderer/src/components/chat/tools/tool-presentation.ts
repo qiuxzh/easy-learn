@@ -28,18 +28,8 @@ export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   resource_md_read: { label: '读取 Markdown 原文' },
   resource_txt_read: { label: '读取纯文本原文' },
 
-  // 阅读（历史会话里的 book_* 工具名）
-  get_book_tocs: { label: '读取目录' },
-  read_book_toc_text: { label: '读取章节' },
-  // 历史会话里的旧工具名，保留中文标签
-  read_book_toc_section: { label: '读取章节' },
-  search_book_bm25: { label: '检索书中内容', summaryFrom: 'query' },
-  search_book_vector: { label: '语义检索书中内容', summaryFrom: 'query' },
-  get_user_reading_state: { label: '获取阅读状态' },
-
   // 图片
   read_attachment_image: { label: '查看图片' },
-  read_book_image: { label: '查看书中插图', summaryFrom: 'resourceKey' },
 
   // 闪卡
   list_card_groups: { label: '查看牌组列表' },

@@ -1,7 +1,3 @@
-import { bookTable, bookSQL } from './book';
-import { bookChunkTable, bookChunkSQL, bookChunkBookIdIndexSQL } from './book-chunk';
-import { bookStageTable, bookStageSQL } from './book-stage';
-import { bookPageTable, bookPageSQL } from './book-page';
 import {
   resourceTable,
   resourceSQL,
@@ -39,10 +35,6 @@ import {
 } from './resource-chunk';
 
 export {
-  bookTable,
-  bookChunkTable,
-  bookStageTable,
-  bookPageTable,
   cardGroupTable,
   cardTable,
   agentSessionTable,
@@ -54,10 +46,6 @@ export {
   resourceOcrPageTable,
   resourceChunkTable,
 };
-export type { BookRow, InsertBookRow } from './book';
-export type { BookChunkRow, InsertBookChunkRow } from './book-chunk';
-export type { BookStage, BookStageRow, InsertBookStageRow } from './book-stage';
-export type { BookPageRow, InsertBookPageRow } from './book-page';
 export type { ResourceRow, InsertResourceRow } from './resource';
 export type { AttachmentRow, InsertAttachmentRow } from './attachment';
 export type { CardGroupRow, InsertCardGroupRow, CardRow, InsertCardRow } from './flashcard';
@@ -69,11 +57,6 @@ export type { ResourceOcrPageRow, InsertResourceOcrPageRow } from './resource-oc
 export type { ResourceChunkRow, InsertResourceChunkRow } from './resource-chunk';
 
 export const tableSQLs = [
-  bookSQL,
-  bookChunkSQL,
-  bookChunkBookIdIndexSQL,
-  bookStageSQL,
-  bookPageSQL,
   attachmentSQL,
   cardGroupSQL,
   cardSQL,

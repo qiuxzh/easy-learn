@@ -76,42 +76,6 @@ export enum IpcChannel {
   /** 附件入库：落盘图片字节或弹框选择，返回图片引用 */
   Attachment_Store = 'attachment:store',
 
-  // 书籍（书库）
-  /** main 端打开 dialog 选文件 + 解析 + 写库，返回 BookDto */
-  Book_PickAndImport = 'book:pickAndImport',
-  Book_GetAllBooks = 'book:getAllBooks',
-  Book_DeleteBook = 'book:deleteBook',
-  /** main 端弹框选取封面图片，只返回字节给渲染层预览 */
-  Book_PickCover = 'book:pickCover',
-  /** 更新书名 / 作者 / 封面 */
-  Book_UpdateBook = 'book:updateBook',
-
-  /** 阅读器打开书时，根据 id 拿 app:// 协议 URL */
-  Book_GetBook = 'book:getBook',
-
-  /** 重新切分正文：重解析原文件、替换分片、清空该书全部向量 */
-  Book_RechunkBook = 'book:rechunkBook',
-
-  // 书籍的向量化任务。运行态只活在主进程内存里，所以命令与查询都挂在 book 下——
-  // 它们操作的是「某本书正在被向量化」这件事，不是模型配置
-  Book_EmbeddingStart = 'book:embeddingStart',
-  Book_EmbeddingPause = 'book:embeddingPause',
-  Book_EmbeddingResume = 'book:embeddingResume',
-  Book_EmbeddingCancel = 'book:embeddingCancel',
-  /** 取一次运行态快照，供渲染层刷新后对齐 */
-  Book_EmbeddingDescribe = 'book:embeddingDescribe',
-  /** 后端向前端推送运行态：进度推进、阶段变化、队列变化都走它 */
-  Book_EmbeddingRuntime = '#book:embeddingRuntime',
-
-  // 书籍的文字提取（OCR）。同样只在主进程内存里跑，重启后已完成的页仍在 book_page，
-  // 未完成的重新提交即可，所以不需要任务表
-  Book_OcrStart = 'book:ocrStart',
-  Book_OcrCancel = 'book:ocrCancel',
-  /** 取一次运行态快照，供渲染层刷新后对齐 */
-  Book_OcrDescribe = 'book:ocrDescribe',
-  /** 后端向前端推送运行态与结束事件 */
-  Book_OcrEvent = '#book:ocrEvent',
-
   // 闪卡
   Card_ListGroups = 'card:listGroups',
   Card_CreateGroup = 'card:createGroup',
@@ -123,9 +87,6 @@ export enum IpcChannel {
   Card_DeleteCard = 'card:deleteCard',
   Card_GetReviewQueue = 'card:getReviewQueue',
   Card_ReviewCard = 'card:reviewCard',
-
-  // 阅读状态
-  Reading_PushState = 'reading:pushState',
 
   // 配置
   Config_Get = 'config:get',

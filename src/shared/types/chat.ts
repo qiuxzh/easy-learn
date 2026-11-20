@@ -400,8 +400,6 @@ export interface StreamSendRequest {
   images?: ImageContent[];
   /** 本次运行使用的思考级别。缺省视作 medium。 */
   thinkingLevel?: ThinkingLevel;
-  /** 关联的书籍 id，供阅读场景下的提问使用。 */
-  bookId?: string;
   /**
    * 本次创建的会话是否为临时会话。
    * 临时会话不进会话列表，且由前端在界面关闭时删除；会话行已存在时该标记不生效。

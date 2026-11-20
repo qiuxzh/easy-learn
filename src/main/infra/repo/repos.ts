@@ -2,21 +2,8 @@ import type { DbHandle } from '@main/infra/db/connection';
 import type { AttachmentRepo } from '@main/contracts/attachment-repo';
 import type { CardGroupRepo, CardRepo } from '@main/contracts/card-repo';
 import type { SessionEntryRepo, SessionRepo } from '@main/contracts/session-repo';
-import type {
-  BookChunkRepo,
-  BookEmbeddingRepo,
-  BookPageRepo,
-  BookRepo,
-  BookStageRepo,
-  EmbedIndexRepo,
-  EmbedVectorRepo,
-} from '@main/contracts/book-repo';
+import type { EmbedIndexRepo, EmbedVectorRepo } from '@main/contracts/embed-repo';
 import { createAttachmentRepo } from './create-attachment-repo';
-import { createBookChunkRepo } from './create-book-chunk-repo';
-import { createBookEmbeddingRepo } from './create-book-embedding-repo';
-import { createBookPageRepo } from './create-book-page-repo';
-import { createBookRepo } from './create-book-repo';
-import { createBookStageRepo } from './create-book-stage-repo';
 import { createCardGroupRepo } from './create-card-group-repo';
 import { createCardRepo } from './create-card-repo';
 import { createEmbedIndexRepo } from './create-embed-index-repo';
@@ -38,11 +25,6 @@ export interface Repos {
   cardGroupRepo: CardGroupRepo;
   sessionRepo: SessionRepo;
   sessionEntryRepo: SessionEntryRepo;
-  bookRepo: BookRepo;
-  bookChunkRepo: BookChunkRepo;
-  bookPageRepo: BookPageRepo;
-  bookStageRepo: BookStageRepo;
-  bookEmbeddingRepo: BookEmbeddingRepo;
   embedIndexRepo: EmbedIndexRepo;
   embedVectorRepo: EmbedVectorRepo;
   resourceRepo: ResourceRepo;
@@ -50,18 +32,6 @@ export interface Repos {
   resourceOcrPageRepo: ResourceOcrPageRepo;
   resourceChunkRepo: ResourceChunkRepo;
 }
-
-/** 书籍域用到的仓储视图。 */
-export type BookRepos = Pick<
-  Repos,
-  | 'bookRepo'
-  | 'bookChunkRepo'
-  | 'bookPageRepo'
-  | 'bookStageRepo'
-  | 'bookEmbeddingRepo'
-  | 'embedIndexRepo'
-  | 'embedVectorRepo'
->;
 
 /**
  * 创建全应用的仓储。
@@ -71,7 +41,6 @@ export type BookRepos = Pick<
  * @param db 数据库句柄，由装配根持有
  */
 export function createRepos(db: DbHandle): Repos {
-  const bookStageRepo = createBookStageRepo(db);
   const embedIndexRepo = createEmbedIndexRepo(db);
   const embedVectorRepo = createEmbedVectorRepo(db);
 
@@ -81,15 +50,6 @@ export function createRepos(db: DbHandle): Repos {
     cardGroupRepo: createCardGroupRepo(db),
     sessionRepo: createSessionRepo(db),
     sessionEntryRepo: createSessionEntryRepo(db),
-    bookRepo: createBookRepo(db),
-    bookChunkRepo: createBookChunkRepo(db),
-    bookPageRepo: createBookPageRepo(db),
-    bookStageRepo,
-    bookEmbeddingRepo: createBookEmbeddingRepo(db, {
-      bookStageRepo,
-      embedIndexRepo,
-      embedVectorRepo,
-    }),
     embedIndexRepo,
     embedVectorRepo,
     resourceRepo: createResourceRepo(db),

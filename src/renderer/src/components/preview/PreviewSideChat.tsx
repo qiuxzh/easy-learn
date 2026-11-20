@@ -14,7 +14,7 @@ import { useSessionActions } from '@/hooks/use-session-actions';
  *
  * 会话由它自己持有：预览页只负责「开 / 关」这一栏，不关心会话切换。
  * 会话列表挪到头部的时间图标里——它和阅读是两件事，不该占着一整栏。
- * 不复用 chat/SideChat：那一份绑在旧阅读器上，即将整体淘汰。
+ * 不复用 chat/SideChat：那一份额外带会话顶栏，和这里的头部布局合不来。
  */
 export const PreviewSideChat = memo(function PreviewSideChat({ onClose }: { onClose: () => void }) {
   const session = useChat({});

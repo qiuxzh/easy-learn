@@ -33,25 +33,9 @@ import type {
   StorageUsageDTO,
 } from '@shared/types/library';
 import type {
-  EmbedCommandResult,
-  EmbeddingRuntime,
-  EmbedStartRequest,
   TestEmbeddingEndpointRequest,
   TestEmbeddingEndpointResult,
 } from '@shared/types/embedding';
-import type {
-  BookDeleteRequest,
-  BookDeleteResult,
-  BookGetRequest,
-  BookGetResult,
-  BookImportResult,
-  BookListResult,
-  BookPickCoverResult,
-  BookRechunkResult,
-  BookUpdateRequest,
-  BookUpdateResult,
-} from '@shared/types/books';
-import type { ReadingStatePayload } from '@shared/types/reader';
 import type {
   CardGroupListResult,
   CardGroupResult,
@@ -70,11 +54,8 @@ import type {
 import { ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IpcChannel } from '@shared/ipc-channels';
 import type {
-  OcrCommandResult,
-  OcrEvent,
   OcrGetStateInput,
   OcrGetStatesInput,
-  OcrRuntime,
   OcrStartInput,
   OcrStartResult,
   ResourceOcrStateDTO,
@@ -229,61 +210,6 @@ export const api = {
   storeAttachments: (req: AttachmentStoreRequest) =>
     ipcRenderer.invoke(IpcChannel.Attachment_Store, req) as Promise<ImageContent[]>,
 
-  // 书籍（书库）
-  /** 让 main 端弹文件框 + 解析 + 写库，返回 BookDto */
-  pickAndImportBook: () =>
-    ipcRenderer.invoke(IpcChannel.Book_PickAndImport) as Promise<BookImportResult>,
-  getAllBooks: () => ipcRenderer.invoke(IpcChannel.Book_GetAllBooks) as Promise<BookListResult>,
-  deleteBook: (id: string) =>
-    ipcRenderer.invoke(IpcChannel.Book_DeleteBook, {
-      id,
-    } as BookDeleteRequest) as Promise<BookDeleteResult>,
-  getBook: (id: string) =>
-    ipcRenderer.invoke(IpcChannel.Book_GetBook, { id } as BookGetRequest) as Promise<BookGetResult>,
-  /** 弹框选取封面图片，返回字节供渲染层预览（此时还未落盘） */
-  pickBookCover: () =>
-    ipcRenderer.invoke(IpcChannel.Book_PickCover) as Promise<BookPickCoverResult>,
-  /** 更新书名 / 作者 / 封面，返回更新后的 BookDto */
-  updateBook: (request: BookUpdateRequest) =>
-    ipcRenderer.invoke(IpcChannel.Book_UpdateBook, request) as Promise<BookUpdateResult>,
-  /** 重新切分正文：重解析原文件、替换分片、清空该书全部向量 */
-  rechunkBook: (id: string) =>
-    ipcRenderer.invoke(IpcChannel.Book_RechunkBook, {
-      id,
-    } as BookGetRequest) as Promise<BookRechunkResult>,
-
-  // 书籍的向量化任务。它是书的逻辑，所以挂在 book 下；运行态只活在主进程内存里。
-  // 开始 / 继续 / 重新向量化共用同一个入口，只有 mode 不同
-  startEmbedding: (request: EmbedStartRequest) =>
-    ipcRenderer.invoke(IpcChannel.Book_EmbeddingStart, request) as Promise<EmbedCommandResult>,
-  pauseEmbedding: (bookId: string) =>
-    ipcRenderer.invoke(IpcChannel.Book_EmbeddingPause, { bookId }) as Promise<EmbedCommandResult>,
-  resumeEmbedding: (bookId: string) =>
-    ipcRenderer.invoke(IpcChannel.Book_EmbeddingResume, { bookId }) as Promise<EmbedCommandResult>,
-  cancelEmbedding: (bookId: string) =>
-    ipcRenderer.invoke(IpcChannel.Book_EmbeddingCancel, { bookId }) as Promise<EmbedCommandResult>,
-  /** 取一次运行态快照，供渲染层刷新后对齐 */
-  describeEmbedding: () =>
-    ipcRenderer.invoke(IpcChannel.Book_EmbeddingDescribe) as Promise<EmbeddingRuntime>,
-  /** 订阅运行态变化：进度推进、阶段变化、队列变化都走它 */
-  onEmbeddingRuntime: (callback: (runtime: EmbeddingRuntime) => void) => {
-    const listener = (_event: IpcRendererEvent, payload: EmbeddingRuntime) => callback(payload);
-    ipcRenderer.on(IpcChannel.Book_EmbeddingRuntime, listener);
-    return () => ipcRenderer.removeListener(IpcChannel.Book_EmbeddingRuntime, listener);
-  },
-
-  // 书籍的文字提取（OCR）。运行态同样只活在主进程内存里，结束事件用来触发列表刷新
-  startOcr: (bookId: string, restart = false) =>
-    ipcRenderer.invoke(IpcChannel.Book_OcrStart, { bookId, restart }) as Promise<OcrCommandResult>,
-  cancelOcr: () => ipcRenderer.invoke(IpcChannel.Book_OcrCancel) as Promise<OcrCommandResult>,
-  describeOcr: () => ipcRenderer.invoke(IpcChannel.Book_OcrDescribe) as Promise<OcrRuntime | null>,
-  onOcrEvent: (callback: (event: OcrEvent) => void) => {
-    const listener = (_event: IpcRendererEvent, payload: OcrEvent) => callback(payload);
-    ipcRenderer.on(IpcChannel.Book_OcrEvent, listener);
-    return () => ipcRenderer.removeListener(IpcChannel.Book_OcrEvent, listener);
-  },
-  pushReadingState: (payload: ReadingStatePayload | null) =>
-    ipcRenderer.invoke(IpcChannel.Reading_PushState, payload) as Promise<void>,
   // 闪卡
   listCardGroups: () =>
     ipcRenderer.invoke(IpcChannel.Card_ListGroups) as Promise<CardGroupListResult>,

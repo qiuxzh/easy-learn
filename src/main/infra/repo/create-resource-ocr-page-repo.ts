@@ -2,7 +2,7 @@ import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import type { DbHandle } from '@main/infra/db/connection';
 import type { ResourceOcrPageRepo as ResourceOcrPageRepoContract } from '@main/contracts/resource-ocr-repo';
 import type { ResourceOcrPage } from '@main/contracts/resource-ocr';
-import type { BookPageBlock } from '@shared/types/ocr';
+import type { OcrPageBlock } from '@shared/types/ocr';
 import { resourceOcrPageTable } from '@main/infra/db/schema';
 import type { ResourceOcrPageRow } from '@main/infra/db/schema';
 
@@ -102,7 +102,7 @@ class ResourceOcrPageRepo {
 }
 
 function toPage(row: ResourceOcrPageRow): ResourceOcrPage {
-  return { page: row.page, blocks: JSON.parse(row.blocks) as BookPageBlock[] };
+  return { page: row.page, blocks: JSON.parse(row.blocks) as OcrPageBlock[] };
 }
 
 /** 实现类不导出，调用方只依赖 contracts 里的接口。 */

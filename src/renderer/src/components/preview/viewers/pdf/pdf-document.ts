@@ -46,7 +46,7 @@ export async function loadPdfDocument(url: string): Promise<PdfDocumentHandle> {
 }
 
 /**
- * 只取第一页尺寸，作为全书占位基准。
+ * 只取第一页尺寸，作为整份文档的占位基准。
  *
  * 实测 30 份真实/合成样本共 965 页里，与首页尺寸不同的页为 0；
  * 每页渲染时仍会用该页自己的 viewport，这里只用于撑准滚动条。

@@ -731,7 +731,7 @@ function EmptyGroups({ onCreate }: { onCreate: () => void }) {
       <p className="mt-1 max-w-sm text-body text-ink-tertiary">
         牌组用来归类卡片，复习进度也按牌组独立计算。
       </p>
-      <p className="mt-1 text-xs text-ink-caption">也可以先在对话里让 AI 从书中生成卡片。</p>
+      <p className="mt-1 text-xs text-ink-caption">也可以先在对话里让 AI 从资料中生成卡片。</p>
       <Button className="mt-5" onClick={onCreate}>
         <Plus />
         创建第一个牌组

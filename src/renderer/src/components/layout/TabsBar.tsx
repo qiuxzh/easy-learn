@@ -1,7 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef } from 'react';
 import {
-  BookMarked,
-  BookOpen,
   FileText,
   House,
   Layers,
@@ -69,12 +67,10 @@ const TAB_DRAG_MODIFIERS: Modifier[] = [restrictToHorizontalAxis];
 const TAB_ICONS: Record<TabType, LucideIcon> = {
   home: House,
   chat: MessageCircle,
-  bookshelf: BookOpen,
   library: Library,
   'card-management': WalletCards,
   'card-browser': Layers,
   'card-review': Repeat2,
-  reader: BookMarked,
   preview: FileText,
 };
 

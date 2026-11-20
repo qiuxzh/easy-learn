@@ -6,7 +6,7 @@ import { ChatMessages } from '@/components/chat/ChatMessages';
 import { useChat } from '@/hooks/use-chat';
 
 /**
- * 临时会话面板：chat 页右侧弹出的临时会话，不绑书、不进会话列表。
+ * 临时会话面板：chat 页右侧弹出的临时会话，不落库、不进会话列表。
  *
  * 关闭即销毁：卸载时 useChat 会删除库中的会话与 entry，所以本组件不能被常驻挂载，
  * 只能由调用方在展开时才渲染。

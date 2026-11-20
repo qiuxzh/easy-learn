@@ -20,8 +20,6 @@ export class SessionOccupiedError extends Error {
 
 /** 对话界面持有的会话配置 */
 export interface ChatOptions {
-  /** 关联书籍 id，随每次发送交给主进程；临时会话不传，退化为通用问答 */
-  bookId?: string;
   /** 临时会话：落库时打标记、不进会话列表，界面卸载时连库一起删除 */
   ephemeral?: boolean;
 }
@@ -30,10 +28,9 @@ export interface ChatOptions {
  * useChat：每个对话界面（SideChat / ChatPage / TempSideChat）独享一份聊天状态。
  * - activeSessionId 由前端生成：组件挂载即持有一个新会话 id
  * - messages / isStreaming 从 sessionStore 派生（订阅驱动）
- * - bookId 在创建时绑定，随每次发送交给主进程
  * - 组件卸载时自动 release 当前会话；临时会话额外删除库中的会话与 entry
  */
-export function useChat({ bookId, ephemeral = false }: ChatOptions = {}) {
+export function useChat({ ephemeral = false }: ChatOptions = {}) {
   const [activeSessionId, setActiveSessionId] = useState<string>(() => crypto.randomUUID());
   /** 正在从库里载入要切换到的会话；期间消息区只显示加载态 */
   const [isLoadingSession, setIsLoadingSession] = useState(false);
@@ -120,7 +117,7 @@ export function useChat({ bookId, ephemeral = false }: ChatOptions = {}) {
   }, []);
 
   /**
-   * 发送输入区产出的一条消息：思考级别随消息带出，bookId 在创建 hook 时绑定。
+   * 发送输入区产出的一条消息：思考级别随消息带出。
    * 失败提示与「首条消息后刷新会话列表」也只在这里处理一次。
    */
   const sendMessage = useCallback(
@@ -134,7 +131,6 @@ export function useChat({ bookId, ephemeral = false }: ChatOptions = {}) {
           text: payload.content,
           images: payload.images,
           thinkingLevel: payload.thinkingLevel,
-          bookId,
           ephemeral,
         });
         // 首条消息才会在库里建会话行，通知历史列表重新拉取；临时会话不进列表，没有可刷新的
@@ -145,7 +141,7 @@ export function useChat({ bookId, ephemeral = false }: ChatOptions = {}) {
         toast.error('发送消息失败，请重试');
       }
     },
-    [bookId, ephemeral]
+    [ephemeral]
   );
 
   /** 中止当前流式响应 */

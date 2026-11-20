@@ -2,7 +2,7 @@
  * 模型身份：判断「两套模型参数是不是同一个向量空间」。
  *
  * 公开面只有两件事——算身份摘要（主进程用来做注册表的唯一键与向量表名后缀），
- * 以及判断一本书的向量是不是当前模型生成的（渲染层用来判断「索引失效」）。
+ * 以及判断已落库的向量是不是当前模型生成的（渲染层用来判断「索引失效」）。
  * 归一化、拼装、哈希都是实现细节，不外露。
  *
  * **两端共用这一份实现**：主进程与渲染层对「同一个模型」的判断必须逐字节一致，
@@ -88,13 +88,13 @@ export function modelFingerprint(identity: EmbeddingIdentity): string {
 }
 
 /**
- * 一本书的向量是不是当前模型生成的。
+ * 已落库的向量是不是当前模型生成的。
  *
- * 渲染层用它判断「索引失效」，不需要知道摘要怎么算。书籍上记的是**摘要**而不是地址
+ * 渲染层用它判断「索引失效」，不需要知道摘要怎么算。记录上存的是**摘要**而不是地址
  * （注册表只存摘要），所以这里一边收摘要、一边收身份，比较在内部完成。
  */
-export function isSameModel(bookFingerprint: string | null, current: EmbeddingIdentity): boolean {
-  return bookFingerprint !== null && bookFingerprint === modelFingerprint(current);
+export function isSameModel(storedFingerprint: string | null, current: EmbeddingIdentity): boolean {
+  return storedFingerprint !== null && storedFingerprint === modelFingerprint(current);
 }
 
 /** SHA-256 的轮常量。 */

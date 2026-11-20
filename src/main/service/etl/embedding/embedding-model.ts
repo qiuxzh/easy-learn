@@ -8,7 +8,7 @@
  * 服务层（启动前检查有没有模型）。留在编排层里会让查询层反向依赖它。
  */
 import type { EmbeddingConfig } from '@main/contracts/config';
-import type { EmbedIndexRepo } from '@main/contracts/book-repo';
+import type { EmbedIndexRepo } from '@main/contracts/embed-repo';
 import { modelFingerprint } from '@shared/utils/embedding-identity';
 
 /** 配置里选中的那一套模型参数。 */

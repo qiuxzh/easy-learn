@@ -18,7 +18,7 @@ const DEFAULT_BM25_B = 0.75;
 /**
  * 基于一批文档构建倒排索引与长度统计。
  *
- * **输入顺序即同分兜底的顺序**：调用方需按期望的展示顺序传入（书籍场景是阅读顺序），
+ * **输入顺序即同分兜底的顺序**：调用方需按期望的展示顺序传入（资料场景是正文顺序），
  * 索引把下标记进 `DocumentMeta.order`，检索时据此稳定排序。
  */
 export function buildBm25Index<T extends RetrievalDocument>(documents: T[]): Bm25Index<T> {

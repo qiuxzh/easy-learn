@@ -1,7 +1,7 @@
 /**
  * EPUB 内容清洗。
  *
- * 书内 CSS 常把颜色、背景、字号、行高写成 `!important`；这些声明会在章节 iframe 内
+ * 文档内的 CSS 常把颜色、背景、字号、行高写成 `!important`；这些声明会在章节 iframe 内
  * 压过阅读器主题。这里在生成章节文档时先去掉这些声明，只保留版式、间距、图片等
  * 结构样式，再由阅读器注入唯一一套主题 CSS。
  */
@@ -13,7 +13,7 @@ const THEME_OVERRIDE_DECLARATION =
 /** 去掉会加载本地字体、触发 Chromium 报错的 @font-face。 */
 const LOCAL_FONT_FACE = /@font-face\s*\{[^}]*\}/gi;
 
-/** 把书内写死的本机 file URL 替换掉；相对路径留给章节资源重写。 */
+/** 把文档里写死的本机 file URL 替换掉；相对路径留给章节资源重写。 */
 const LOCAL_FILE_URL = /file:\/\/\/[^\s"'()<>]+/gi;
 
 /** 连续删除声明，直到没有新的 ${...; 前缀可匹配。 */

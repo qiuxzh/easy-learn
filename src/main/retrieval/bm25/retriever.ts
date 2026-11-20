@@ -8,7 +8,7 @@ export interface Bm25RetrieverOptions<T extends RetrievalDocument> {
   /**
    * 按 key 取文档。
    *
-   * 必须按期望的兜底顺序返回（书籍场景是阅读顺序）：索引内部的同分排序用的就是这份顺序。
+   * 必须按期望的兜底顺序返回（资料场景是正文顺序）：索引内部的同分排序用的就是这份顺序。
    * 同一 key 的并发首次检索只会调用一次。
    */
   load: (key: string) => T[] | Promise<T[]>;
@@ -17,7 +17,7 @@ export interface Bm25RetrieverOptions<T extends RetrievalDocument> {
 /**
  * 带索引缓存的 BM25 检索器。
  *
- * 解耦功能：**它不认识书籍，也不认识数据库**：文档从哪来由 `load` 决定，缓存键的语义由调用方决定。
+ * 解耦功能：**它不认识资料库，也不认识数据库**：文档从哪来由 `load` 决定，缓存键的语义由调用方决定。
  *
  * 缓存为什么留在这一层：缓存的对象就是索引本身，不是外挂在检索之外的一层。
  * 反过来，「哪份数据变了」只有调用方知道，所以失效不自动发生——由调用方在写路径上调 `invalidate`。

@@ -8,7 +8,7 @@ PDF/EPUB 阅读学习应用，Electron 桌面工具
 - 样式: Tailwind CSS + shadcn/ui + Radix UI
 - 状态: zustand v5
 - 数据库: Drizzle ORM + better-sqlite3
-- 电子书解析: foliate-js
+- 文档解析: EPUB（JSZip + @xmldom/xmldom）、PDF（@hyzyla/pdfium + pdf-lib）
 - 代码规范: ESLint 9 + Prettier
 - 测试: vitest
 - 自定义协议: app://
@@ -32,14 +32,17 @@ src/
 │   │   ├── core/       #   Agent 循环、抽象类型、流式事件
 │   │   ├── model/      #   模型运行时（模型配置解析、api 协议适配）
 │   │   └── common-agent/  # 通用 Agent 实现（工具、提示词、压缩策略）
-│   ├── chat/           # 会话服务与阅读 Agent（reading-agent、session-service）
-│   ├── books/          # 电子书：解析、分块、检索（bm25）
-│   │   └── etl/        #   PDF 解析、OCR、数据处理流程
-│   ├── db/             # Drizzle 数据库
-│   │   ├── schema/     #   表结构定义
+│   ├── chat/           # 会话服务与工具（tools/）
+│   ├── service/        # 主进程服务
+│   │   ├── content/    #   文档解析与切分（epub/、pdf/、chunking/）
+│   │   ├── etl/        #   数据处理流程（ocr/、embedding/）
+│   │   ├── library/    #   资料库（导入、预览、检索、删除）
+│   │   └── task/       #   后台任务
+│   ├── retrieval/      # BM25 检索（分词、检索器）
+│   ├── contracts/      # 服务间接口类型
+│   ├── infra/          # Drizzle 数据库、仓储、路径、日志
+│   │   ├── db/         #   连接与表结构（schema/）
 │   │   └── repo/       #   数据访问层
-│   ├── config/         # 应用配置读写
-│   ├── service/        # 主进程服务（文件、图片、卡片、阅读、窗口）
 │   ├── ipc/            # IPC 通道注册
 │   └── app-protocol.ts # app:// 协议注册
 ├── preload/            # 预加载，暴露 API 给渲染进程
@@ -47,7 +50,7 @@ src/
 │   ├── index.html
 │   └── src/
 │       ├── components/ # 组件：ui/ 为 shadcn 组件，chat/ layout/ reader/ 为业务组件
-│       ├── pages/      # 页面（Home、BookShelf、Chat、Flashcard、Settings）
+│       ├── pages/      # 页面（Home、Library、Chat、Flashcard、Preview、Settings）
 │       ├── stores/     # zustand 状态管理
 │       ├── hooks/      # 自定义 hooks
 │       ├── utils/      # 渲染层工具
@@ -55,7 +58,7 @@ src/
 └── shared/             # 主进程与渲染进程共享的代码
     ├── types/          # 共享类型定义
     ├── config/         # 配置 schema 与默认值
-    ├── utils/          # 共享工具（含 book-parser）
+    ├── utils/          # 共享工具
     └── ipc-channels.ts # IPC 通道常量
 ```
 

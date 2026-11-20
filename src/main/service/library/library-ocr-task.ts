@@ -10,7 +10,7 @@ import type { ResourceChunkRepo, ResourceOcrPageRepo } from '@main/contracts/res
 import type { ResourceOcrPage } from '@main/contracts/resource-ocr';
 import type { PdfDocMeta } from '@shared/types/library';
 import type { AttachmentService } from '@main/service/attachment-service';
-import { createPdfSource } from '@main/service/etl/chunking';
+import { createPdfSource } from '@main/service/content/chunking';
 import { OcrClient, isRetryableOcrError } from '@main/service/etl/ocr/paddle/client';
 import { parsePaddleResult } from '@main/service/etl/ocr/paddle/parser';
 import {
@@ -19,9 +19,9 @@ import {
   type OcrImage,
   type OcrPageResult,
 } from '@main/service/etl/ocr/result';
-import { readPdfInfo } from '@main/service/etl/pdf/inspect';
-import type { PdfTextReport } from '@main/service/etl/pdf/pdf-pages';
-import { splitPdf, type PdfChunk } from '@main/service/etl/pdf/split';
+import { readPdfInfo } from '@main/service/content/pdf/inspect';
+import type { PdfTextReport } from '@main/service/content/pdf/pdf-pages';
+import { splitPdf, type PdfChunk } from '@main/service/content/pdf/split';
 import { chunkResource } from './resource-chunking';
 import { parsePdfDocMeta, patchPdfDocMeta } from './doc-meta';
 

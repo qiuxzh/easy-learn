@@ -8,7 +8,7 @@ import type { ResourceChunkRepo, ResourceOcrPageRepo } from '@main/contracts/res
 import type { ResourceOcrStartResult, ResourceOcrState } from '@main/contracts/resource-ocr';
 import type { TaskEntity } from '@main/contracts/task';
 import type { TaskScheduler } from '@main/service/task/task-scheduler';
-import { readPdfInfo, type PdfInfo } from '@main/service/etl/pdf/inspect';
+import { readPdfInfo, type PdfInfo } from '@main/service/content/pdf/inspect';
 import type { PdfDocMeta } from '@shared/types/library';
 import { parsePdfDocMeta, patchPdfDocMeta } from './doc-meta';
 

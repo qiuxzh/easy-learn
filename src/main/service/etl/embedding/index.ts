@@ -8,11 +8,3 @@ export type {
 export { embedTexts } from './embedding-client';
 export { readActiveEntry, resolveActiveModel } from './embedding-model';
 export type { ActiveEntry, EmbedIndexRef, ResolvedModel } from './embedding-model';
-export { BookEmbeddingRunner, estimateProgress, runBookEmbedding } from './embedding-runner';
-export type {
-  ProgressEstimate,
-  RateSample,
-  RunContext,
-  RunOutcome,
-  RunProgress,
-} from './embedding-runner';

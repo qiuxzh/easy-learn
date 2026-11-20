@@ -2,21 +2,15 @@ import { initDatabase, type DbHandle } from './infra/db/connection';
 import { ConfigService } from './infra/config-service';
 import { createUiEventPublisher } from './infra/create-ui-event-publisher';
 import { createModelConfig } from './infra/create-model-config';
-import { createEmbeddingConfig, createOcrConfig } from './infra/create-config-slices';
+import { createOcrConfig } from './infra/create-config-slices';
 import type { Paths } from './paths';
 import type { UiEventPublisher } from './contracts/ui-event-publisher';
 import type { ModelConfig } from './contracts/model-config';
-import type { BookService } from './books/book-service';
-import type { BookEmbeddingRunner } from './service/etl/embedding';
-import type { BookOcrRunner } from './books/ocr-runner';
 import type { FlashcardService } from './service/flashcard-service';
-import type { ReadingService } from './service/reading-service';
 import type { SessionService } from './chat/session-service';
 import { createAttachmentStore } from './infra/attachment-store';
 import { createRepos } from './infra/repo/repos';
 import { createCardModule } from './service/create-card-module';
-import { createReadingModule } from './service/create-reading-module';
-import { createBookModule } from './books/create-book-module';
 import { createChatModule } from './chat/create-chat-module';
 import { EmbeddingService } from './service/embedding-service';
 import { AttachmentService } from './service/attachment-service';
@@ -47,14 +41,10 @@ export interface AppDeps {
 /** 可供边界层调用的业务服务。 */
 export interface AppServices {
   attachmentService: AttachmentService;
-  bookService: BookService;
-  bookEmbeddingService: BookEmbeddingRunner;
-  bookOcrService: BookOcrRunner;
   cardService: FlashcardService;
   embeddingService: EmbeddingService;
   libraryService: LibraryService;
   libraryOcrService: LibraryOcrService;
-  readingService: ReadingService;
   sessionService: SessionService;
   taskService: TaskScheduler;
 }
@@ -86,7 +76,6 @@ export function bootstrap(deps: AppDeps): App {
   const configService = deps.configService ?? new ConfigService(deps.paths, events);
   const db = deps.db ?? initDatabase(deps.paths.databasePath);
 
-  const embeddingConfig = createEmbeddingConfig(configService);
   const ocrConfig = createOcrConfig(configService);
   const modelConfig = deps.modelConfig ?? createModelConfig(configService);
 
@@ -144,17 +133,7 @@ export function bootstrap(deps: AppDeps): App {
     onChunksDeleted: resourceId => resourceRetrievalService.invalidate(resourceId),
   });
 
-  const bookModule = createBookModule({
-    repos,
-    paths: deps.paths,
-    attachmentService,
-    embeddingConfig,
-    ocrConfig,
-    events,
-    transaction: fn => db.transaction(fn),
-  });
   const cardModule = createCardModule({ repos });
-  const readingModule = createReadingModule();
   const chatModule = createChatModule({
     repos,
     attachmentService,
@@ -172,14 +151,10 @@ export function bootstrap(deps: AppDeps): App {
     events,
     services: {
       attachmentService,
-      bookService: bookModule.bookService,
-      bookEmbeddingService: bookModule.embeddingService,
-      bookOcrService: bookModule.ocrService,
       cardService: cardModule.cardService,
       embeddingService: new EmbeddingService(),
       libraryService,
       libraryOcrService,
-      readingService: readingModule.readingService,
       sessionService: chatModule.sessionService,
       taskService,
     },

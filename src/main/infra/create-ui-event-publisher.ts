@@ -7,10 +7,6 @@ function toChannel(event: UiEvent): string {
   switch (event.type) {
     case 'chat-event':
       return IpcChannel.Chat_Event;
-    case 'book-embedding-runtime':
-      return IpcChannel.Book_EmbeddingRuntime;
-    case 'book-ocr':
-      return IpcChannel.Book_OcrEvent;
     case 'task-event':
       return IpcChannel.Task_Event;
     case 'config-changed':
@@ -23,10 +19,6 @@ function toPayload(event: UiEvent): unknown {
   switch (event.type) {
     case 'chat-event':
       return event.payload;
-    case 'book-embedding-runtime':
-      return event.runtime;
-    case 'book-ocr':
-      return event.event;
     case 'task-event':
       return event.event;
     case 'config-changed':

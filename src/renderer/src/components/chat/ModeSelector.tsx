@@ -26,7 +26,7 @@ export type ModeSelectorProps = {
 /**
  * 模式选择器：左侧 icon + 当前模式名 + 右侧 chevron，点击展开菜单。
  * 受控/非受控均可，单模式时退化为静态标签。
- * 菜单用 ui/dropdown-menu，与书库、会话列表的菜单共用同一套条目规格。
+ * 菜单用 ui/dropdown-menu，与会话列表的菜单共用同一套条目规格。
  */
 export const ModeSelector = memo(function ModeSelector({
   modes,

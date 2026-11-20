@@ -14,16 +14,16 @@ import {
 } from '@/components/preview/viewers/epub/epub-theme';
 import { EpubToolbar, type EpubViewMode } from '@/components/preview/viewers/epub/EpubToolbar';
 import {
-  loadEpubBook,
+  loadEpubDocument,
   renderEpubChapter,
   resolveEpubChapterHref,
-  type EpubBookModel,
-} from '@/components/preview/viewers/epub/epub-book';
+  type EpubDocumentModel,
+} from '@/components/preview/viewers/epub/epub-document';
 
 /**
  * EPUB 阅读器：自有章节文档渲染。
  *
- * 书脊、目录等结构由主进程解析，渲染进程只读取章节内容并转成受控 srcDoc；
+ * 章节顺序、目录等结构由主进程解析，渲染进程只读取章节内容并转成受控 srcDoc；
  * 排版、翻页、主题都由本组件拥有，避免第三方分页引擎与阅读器 CSS 互相覆盖。
  */
 export const EpubViewer = memo(function EpubViewer({
@@ -42,7 +42,7 @@ export const EpubViewer = memo(function EpubViewer({
   const renderTokenRef = useRef(0);
   const lastRenderedChapterRef = useRef(-1);
 
-  const [book, setBook] = useState<EpubBookModel | null>(null);
+  const [epub, setEpub] = useState<EpubDocumentModel | null>(null);
   const [chapterIndex, setChapterIndex] = useState(0);
   const [srcDoc, setSrcDoc] = useState('');
   const [frameKey, setFrameKey] = useState(0);
@@ -78,7 +78,7 @@ export const EpubViewer = memo(function EpubViewer({
     return () => observer.disconnect();
   }, []);
 
-  // 加载 EPUB 包；真正的章节文档在 book/chapter/typography/theme 变化时再生成。
+  // 加载 EPUB 包；真正的章节文档在 epub/chapter/typography/theme 变化时再生成。
   useEffect(() => {
     if (!url || !docMeta) {
       setLoading(false);
@@ -99,7 +99,7 @@ export const EpubViewer = memo(function EpubViewer({
 
     setLoading(true);
     setError(null);
-    setBook(null);
+    setEpub(null);
     setSrcDoc('');
     setChapterIndex(0);
     setFrameKey(value => value + 1);
@@ -116,9 +116,9 @@ export const EpubViewer = memo(function EpubViewer({
     void (async () => {
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error(`无法读取资料（${response.status}）`);
-      const nextBook = await loadEpubBook(await response.arrayBuffer(), docMeta);
+      const nextEpub = await loadEpubDocument(await response.arrayBuffer(), docMeta);
       if (cancelled || timedOut) return;
-      setBook(nextBook);
+      setEpub(nextEpub);
       setLoading(false);
     })()
       .catch(reason => {
@@ -137,7 +137,7 @@ export const EpubViewer = memo(function EpubViewer({
 
   // 章节文档：一次只渲染一章，排版 CSS 由 renderEpubChapter 统一注入。
   useEffect(() => {
-    if (!book) return;
+    if (!epub) return;
 
     const token = ++renderTokenRef.current;
     setChapterLoading(true);
@@ -164,7 +164,7 @@ export const EpubViewer = memo(function EpubViewer({
       setChapterLoading(false);
     }, 20_000);
 
-    void renderEpubChapter(book, chapterIndex, {
+    void renderEpubChapter(epub, chapterIndex, {
       backgroundColor: colors.background,
       foregroundColor: colors.foreground,
       linkColor: colors.primary,
@@ -201,7 +201,7 @@ export const EpubViewer = memo(function EpubViewer({
       .finally(() => window.clearTimeout(timeout));
 
     return () => window.clearTimeout(timeout);
-  }, [book, chapterIndex, typography, isDark, mode]);
+  }, [epub, chapterIndex, typography, isDark, mode]);
 
   useEffect(() => {
     return () => {
@@ -210,15 +210,15 @@ export const EpubViewer = memo(function EpubViewer({
     };
   }, []);
 
-  const chapter = book?.chapters[chapterIndex] ?? null;
-  const percentage = book?.chapters.length
-    ? Math.round(((chapterIndex + 1) / book.chapters.length) * 100)
+  const chapter = epub?.chapters[chapterIndex] ?? null;
+  const percentage = epub?.chapters.length
+    ? Math.round(((chapterIndex + 1) / epub.chapters.length) * 100)
     : 0;
 
   const jumpToChapter = useCallback(
     (index: number, fragment?: string) => {
-      if (!book) return;
-      const bounded = Math.min(book.chapters.length - 1, Math.max(0, index));
+      if (!epub) return;
+      const bounded = Math.min(epub.chapters.length - 1, Math.max(0, index));
       const sameChapter = bounded === chapterIndex;
       pendingFragmentRef.current = fragment ?? null;
       if (sameChapter) {
@@ -230,7 +230,7 @@ export const EpubViewer = memo(function EpubViewer({
       pendingScrollRef.current = 0;
       setChapterIndex(bounded);
     },
-    [book, chapterIndex]
+    [epub, chapterIndex]
   );
 
   const applyPage = useCallback((index: number) => {
@@ -271,7 +271,7 @@ export const EpubViewer = memo(function EpubViewer({
   const turn = useCallback(
     (direction: 'prev' | 'next') => {
       const frame = frameRef.current;
-      if (!book || !frameReady || !frame) return;
+      if (!epub || !frameReady || !frame) return;
 
       if (mode === 'page') {
         const metrics = readPageMetrics();
@@ -291,7 +291,7 @@ export const EpubViewer = memo(function EpubViewer({
 
       jumpToChapter(chapterIndex + (direction === 'next' ? 1 : -1));
     },
-    [applyPage, book, chapterIndex, frameReady, jumpToChapter, mode, pageIndex, readPageMetrics]
+    [applyPage, epub, chapterIndex, frameReady, jumpToChapter, mode, pageIndex, readPageMetrics]
   );
 
   useEffect(() => {
@@ -353,15 +353,15 @@ export const EpubViewer = memo(function EpubViewer({
 
     const onFrameClick = (event: MouseEvent): void => {
       const anchor = (event.target as Element | null)?.closest('a[href]');
-      if (!anchor || !book) return;
+      if (!anchor || !epub) return;
       const href = anchor.getAttribute('href') ?? '';
-      const target = resolveEpubChapterHref(book, chapterIndex, href);
+      const target = resolveEpubChapterHref(epub, chapterIndex, href);
       if (!target) return;
       event.preventDefault();
       jumpToChapter(target.chapterIndex, target.fragment);
     };
     doc.addEventListener('click', onFrameClick);
-  }, [applyPage, book, chapterIndex, jumpToChapter, mode, readPageMetrics, turn]);
+  }, [applyPage, epub, chapterIndex, jumpToChapter, mode, readPageMetrics, turn]);
 
   const jumpTo = useCallback(
     (item: EpubTocItem, sectionIndex: number | null) => {

@@ -1,51 +1,15 @@
-import type { EmbedVectorRepo as EmbedVectorRepoContract } from '@main/contracts/book-repo';
+import type {
+  EmbedSourceType,
+  InsertVectorRow,
+  VectorCountBySource,
+  VectorSearchHit,
+  VectorTableRef,
+} from '@main/contracts/embed';
+import type { EmbedVectorRepo as EmbedVectorRepoContract } from '@main/contracts/embed-repo';
 import type { DbHandle } from '@main/infra/db/connection';
 import { buildVectorTableNames, encodeVector } from '@main/infra/embedding-identity';
 import { assertVectorExtensionReady } from '@main/infra/db/vector-extension';
 import { VECTOR_DISTANCE } from '@shared/utils/embedding-identity';
-
-/**
- * 可做向量化的资源类型。
- *
- * 定义在这里而不是 `schema/`：向量表是运行时建的，它的 DDL 就在本文件里，
- * 而这个类型描述的正是那张表 `source_type` 列的取值。当前只有书籍。
- */
-export type EmbedSourceType = 'book' | 'flashcard';
-
-/** 一张向量表的物理描述。维度随表走，写入时用它校验字节长度。 */
-export interface VectorTableRef {
-  tableName: string;
-  dimension: number;
-}
-
-/** 待处理的分片：只有它当前的内容，不含任何向量。 */
-export interface PendingChunk {
-  chunkId: string;
-  content: string;
-}
-
-/** 写入一行向量所需的数据。 */
-export interface InsertVectorRow {
-  chunkId: string;
-  sourceId: string;
-  sourceType: EmbedSourceType;
-  /** Float32 紧凑排列的向量字节，长度必须等于 dimension * 4 */
-  vector: Buffer;
-}
-
-/** 按资源聚合的数量。 */
-export interface VectorCountBySource {
-  sourceId: string;
-  count: number;
-}
-
-/** 一次向量检索的命中。 */
-export interface VectorSearchHit {
-  /** 文档标识，对应向量表的 chunk_id */
-  documentId: string;
-  /** 与查询向量的距离，越小越相关；度量由向量空间的指纹决定 */
-  distance: number;
-}
 
 /** 一行向量的字节数（Float32）。 */
 const BYTES_PER_ELEMENT = 4;
@@ -213,29 +177,7 @@ class EmbedVectorRepo {
       .all(ref.tableName, queryVector, scanLimit, sourceId, topK) as VectorSearchHit[];
   }
 
-  /**
-   * 取一批待处理的分片：还没有向量的那些。
-   *
-   * 「还没有向量」同时覆盖了「从没做过」和「做失败过」两种情况，这正是我们要的——
-   * 失败的分片没有向量行，下次继续时自然会被重新取出。判据幂等，所以不需要游标，
-   * 重复触发也不会重复花钱。按阅读顺序取，进度看起来才自然。
-   *
-   * 这里 join 的是 `book_chunk`：目前只有书籍一种资源，闪卡接入时需要另一份实现。
-   */
-  listPendingBookChunks(tableName: string, bookId: string, limit: number): PendingChunk[] {
-    return this.handle.sqlite
-      .prepare(
-        `SELECT c.id AS chunkId, c.content AS content
-           FROM book_chunk c
-          WHERE c.book_id = ?
-            AND NOT EXISTS (SELECT 1 FROM ${tableName} v WHERE v.chunk_id = c.id)
-          ORDER BY c.segment_index, c.chunk_index
-          LIMIT ?`
-      )
-      .all(bookId, limit) as PendingChunk[];
-  }
-
-  /** 删除某个资源在本模型下的全部向量。用于删除书籍与重新分片。 */
+  /** 删除某个资源在本模型下的全部向量。用于删除资源与重新分片。 */
   deleteBySource(tableName: string, sourceType: EmbedSourceType, sourceId: string): void {
     this.handle.sqlite
       .prepare(`DELETE FROM ${tableName} WHERE source_type = ? AND source_id = ?`)

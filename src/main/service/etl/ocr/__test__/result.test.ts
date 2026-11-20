@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DocParsingResult } from '@paddleocr/api-sdk';
-import type { BookPageBlock } from '@shared/types/ocr';
+import type { OcrPageBlock } from '@shared/types/ocr';
 import { parsePaddleResult, parseImageBox } from '../paddle/parser';
 import { mergePageBlocks, ocrBlocksToText, type OcrTextBlock } from '../result';
 
@@ -136,7 +136,7 @@ describe('mergePageBlocks', () => {
 
 describe('ocrBlocksToText', () => {
   it('按数组顺序拼接文字块，图片块跳过，表格 HTML 原样保留', () => {
-    const blocks: BookPageBlock[] = [
+    const blocks: OcrPageBlock[] = [
       { type: 'title', text: '标题', bbox: [0, 0, 1, 1] },
       { type: 'text', text: '正文', bbox: null },
       { type: 'image', attachmentId: 'attachment-1', bbox: null },

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ResourceEntity } from '@main/contracts/resource';
 import type { ResourceChunkDraft, ResourceOcrPage } from '@main/contracts/resource-ocr';
-import type { PdfInfo } from '@main/service/etl/pdf/inspect';
+import type { PdfInfo } from '@main/service/content/pdf/inspect';
 import type { ResourceChunkRepo, ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
 import type { TaskEntity } from '@main/contracts/task';
@@ -14,7 +14,6 @@ const DATA_DIR = 'C:/app/data';
 const paths: Paths = {
   dataDir: DATA_DIR,
   attachmentDir: `${DATA_DIR}/attachment`,
-  booksDir: `${DATA_DIR}/books`,
   libraryDir: `${DATA_DIR}/library`,
   taskWorkDir: `${DATA_DIR}/task-work`,
   databasePath: `${DATA_DIR}/easy-learn.db`,

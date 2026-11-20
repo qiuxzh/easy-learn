@@ -5,19 +5,16 @@ import { immer } from 'zustand/middleware/immer';
 export type TabType =
   | 'home'
   | 'chat'
-  | 'bookshelf'
   | 'library'
   | 'card-management'
   | 'card-browser'
   | 'card-review'
-  | 'reader'
   | 'preview';
 
 /** 新增 Tab 时透传给目标组件的参数。 */
 export interface AddTabParams {
   title?: string;
 
-  bookId?: string;
   groupId?: string;
   /** 预览页：一个 Tab 对应一份资料，重复打开时激活已有实例。 */
   resourceId?: string;
@@ -60,19 +57,16 @@ interface TabsState {
 const TAB_TITLES: Record<TabType, string> = {
   home: '新标签页',
   chat: '对话',
-  bookshelf: '书库',
   library: '资料库',
   'card-management': '闪卡',
   'card-browser': '闪卡浏览',
   'card-review': '复习',
-  reader: '阅读',
   preview: '预览',
 };
 
 /** 单例 Tab 的固定 ID。 */
 const SINGLETON_TAB_IDS: Partial<Record<TabType, string>> = {
   home: 'home',
-  bookshelf: 'bookshelf',
   library: 'library',
   'card-management': 'card-management',
   'card-browser': 'card-browser',

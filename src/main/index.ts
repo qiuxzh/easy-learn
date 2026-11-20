@@ -16,7 +16,7 @@ let instance: App | null = null;
 /** 是否已经进入退出流程，避免 before-quit 被二次拦截。 */
 let shuttingDown = false;
 
-/** 数据根目录：会话日志、书籍与图片都落在它下面。 */
+/** 数据根目录：会话日志、资料与图片都落在它下面。 */
 function createAppPaths(): Paths {
   return createPaths(path.resolve(app.getPath('userData'), 'data'));
 }

@@ -1,4 +1,4 @@
-import type { BookPageBlock } from '@shared/types/ocr';
+import type { OcrPageBlock } from '@shared/types/ocr';
 import type { OcrStartResult, ResourceOcrStateDTO } from '@shared/types/ocr';
 
 // `ResourceDocMeta`（doc_meta 的 JSON 形状）已迁到 @shared/types/library；
@@ -8,7 +8,7 @@ import type { OcrStartResult, ResourceOcrStateDTO } from '@shared/types/ocr';
 export interface ResourceOcrPage {
   /** 页号，从 1 开始。 */
   page: number;
-  blocks: BookPageBlock[];
+  blocks: OcrPageBlock[];
 }
 
 /** 写入 `resource_chunk` 前的分片。 */

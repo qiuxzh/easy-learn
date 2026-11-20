@@ -3,7 +3,7 @@ import {
   chunkDocument,
   type ChunkOptions,
   type DocumentSource,
-} from '@main/service/etl/chunking';
+} from '@main/service/content/chunking';
 import type { ResourceChunkDraft } from '@main/contracts/resource-ocr';
 
 /**

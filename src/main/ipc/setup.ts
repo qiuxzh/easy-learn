@@ -1,12 +1,10 @@
 import type { App } from '@main/bootstrap';
 import { registerAttachmentHandlers } from './attachment-handlers';
-import { registerBookHandlers } from './book-handlers';
 import { registerCardHandlers } from './card-handlers';
 import { registerLibraryHandlers } from './library-handlers';
 import { registerChatHandlers } from './chat-handlers';
 import { registerAppHandlers } from './app-handlers';
 import { registerSettingsHandlers } from './settings-handlers';
-import { registerReadingHandlers } from './reading-handlers';
 import { registerTaskHandlers } from './task-handlers';
 
 /**
@@ -18,16 +16,10 @@ import { registerTaskHandlers } from './task-handlers';
  */
 export function setupIpcHandlers(app: App): void {
   registerAttachmentHandlers(app.services.attachmentService);
-  registerBookHandlers(
-    app.services.bookService,
-    app.services.bookEmbeddingService,
-    app.services.bookOcrService
-  );
   registerCardHandlers(app.services.cardService);
   registerLibraryHandlers(app.services.libraryService, app.services.libraryOcrService);
   registerTaskHandlers(app.services.taskService);
   registerChatHandlers(app.services.sessionService);
   registerSettingsHandlers(app.configService, app.services.embeddingService);
-  registerReadingHandlers(app.services.readingService);
   registerAppHandlers();
 }

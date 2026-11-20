@@ -10,12 +10,12 @@ import { useChat, type ChatSession } from '@/hooks/use-chat';
 import { useSessionActions } from '@/hooks/use-session-actions';
 
 /**
- * 侧栏形态的对话：阅读器右栏、闪卡 AI 助手共用。
+ * 侧栏形态的对话：闪卡 AI 助手使用。
  * 顶栏与历史弹层只服务于这一形态，所以留在同一个文件里。
  * 整页形态见 pages/ChatPage 的 ChatPage。
  */
-export const SideChat = memo(function SideChat({ bookId }: { bookId?: string }) {
-  const session = useChat({ bookId });
+export const SideChat = memo(function SideChat() {
+  const session = useChat();
   const [historyOpen, setHistoryOpen] = useState(false);
 
   return (

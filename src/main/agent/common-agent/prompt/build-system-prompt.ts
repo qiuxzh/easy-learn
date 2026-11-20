@@ -21,8 +21,8 @@ export interface BuildSystemPromptOptions {
  *
  * 产物形如：
  * 可用工具：
- * - get_book_tocs：查看某本书的目录结构
- * - search_book_bm25：在指定书中检索正文片段
+ * - resource_list：查看资料库列表
+ * - resource_search_bm25：按关键词检索资料正文
  */
 function formatAvailableTools(tools: BuildSystemPromptOptions['tools']): string | undefined {
   const items = (tools ?? [])
@@ -37,8 +37,8 @@ function formatAvailableTools(tools: BuildSystemPromptOptions['tools']): string 
  *
  * 产物形如：
  * 使用指引：
- * - 回答与书中内容有关的问题时，先用 search_book_bm25 在指定书里检索……
- * - 不确定用户说的是哪本书时，先调用 get_user_reading_state 看当前的阅读状态。
+ * - 回答与资料内容有关的问题时，先用 resource_search_bm25 在指定资料里检索……
+ * - 不确定用户问的是哪份资料时，先调用 resource_list 看资料库列表。
  */
 function formatPromptGuidelines(tools: BuildSystemPromptOptions['tools']): string | undefined {
   const guidelines = new Set<string>();

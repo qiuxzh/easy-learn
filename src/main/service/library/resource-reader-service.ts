@@ -17,15 +17,14 @@ import type { ResourceRepo } from '@main/contracts/resource-repo';
 import type { ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
 import type { AttachmentService } from '@main/service/attachment-service';
 import { ocrBlocksToText } from '@main/service/etl/ocr/result';
-import { readPdfInfo } from '@main/service/etl/pdf/inspect';
-import { readPdfOutline } from '@main/service/etl/pdf/outline';
+import { readPdfInfo } from '@main/service/content/pdf/inspect';
+import { readPdfOutline } from '@main/service/content/pdf/outline';
 import {
   readPdfPageTexts,
   renderPdfPagePng,
   type PdfTextPage,
-} from '@main/service/etl/pdf/pdf-pages';
-import { EpubArchive } from '@main/utils/epub/epub-parser';
-import { readEpubDocMeta } from '@main/utils/epub/epub-doc-meta';
+} from '@main/service/content/pdf/pdf-pages';
+import { EpubArchive, readEpubDocMeta } from '@main/service/content/epub';
 import { parseEpubDocMeta, parsePdfDocMeta, patchPdfDocMeta, serializeDocMeta } from './doc-meta';
 import { readPdfDocMeta } from './pdf-doc-meta';
 

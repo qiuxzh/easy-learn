@@ -1,4 +1,4 @@
-import type { EmbedIndexRepo as EmbedIndexRepoContract } from '@main/contracts/book-repo';
+import type { EmbedIndexRepo as EmbedIndexRepoContract } from '@main/contracts/embed-repo';
 import { desc, eq } from 'drizzle-orm';
 import type { DbHandle } from '@main/infra/db/connection';
 import { embedIndexTable } from '@main/infra/db/schema';

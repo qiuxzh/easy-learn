@@ -16,7 +16,7 @@ import type { ResourceEntity } from '@main/contracts/resource';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
 import type { TransactionRunner } from '@main/contracts/transaction';
 import { DomainError } from '@main/domain-error';
-import { readEpubDocMeta } from '@main/utils/epub/epub-doc-meta';
+import { readEpubDocMeta } from '@main/service/content/epub';
 import { parseDocMeta, serializeDocMeta } from './doc-meta';
 import { readPdfDocMeta } from './pdf-doc-meta';
 import type { LibraryFileStore } from './library-storage';

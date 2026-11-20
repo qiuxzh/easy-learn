@@ -10,7 +10,7 @@ export function splitEpubHref(href: string): { base: string; fragment: string | 
   };
 }
 
-/** 统一书内路径：解码、消掉 ./ 与 ../，用于 toc 与 sections 的 href 对齐。 */
+/** 统一文档内路径：解码、消掉 ./ 与 ../，用于 toc 与 sections 的 href 对齐。 */
 export function normalizeEpubHref(href: string): string {
   const { base } = splitEpubHref(href);
   let decoded = base;

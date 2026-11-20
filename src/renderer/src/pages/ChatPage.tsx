@@ -20,10 +20,10 @@ const TEMP_SIDE_CHAT = { defaultWidth: 360, min: 280, max: 800 };
  * 对话 Tab：左侧会话栏 + 右侧对话列，临时会话按需从右侧弹出。
  * 两侧默认都收起，把宽度留给对话本体。
  * 侧栏、侧会话的分隔条与会话头只服务这一页，所以留在同一个文件里；
- * 面板形态（阅读器右栏、闪卡助手）见 components/chat/SideChat 的 SideChat。
+ * 面板形态（闪卡助手）见 components/chat/SideChat 的 SideChat。
  */
-export const ChatPage = memo(function ChatPage({ bookId }: { bookId?: string }) {
-  const session = useChat({ bookId });
+export const ChatPage = memo(function ChatPage() {
+  const session = useChat();
   const history = useSessionActions(session);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [tempSideChatOpen, setTempSideChatOpen] = useState(false);

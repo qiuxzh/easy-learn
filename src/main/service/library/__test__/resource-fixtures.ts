@@ -124,7 +124,6 @@ export function createTestPaths(rootDir: string): Paths {
   return {
     dataDir,
     attachmentDir: path.join(dataDir, 'attachment'),
-    booksDir: path.join(dataDir, 'books'),
     libraryDir,
     taskWorkDir: path.join(dataDir, 'task-work'),
     databasePath: path.join(dataDir, 'easy-learn.db'),

@@ -14,7 +14,7 @@ interface EpubToolbarProps {
   onModeChange: (mode: EpubViewMode) => void;
   /** 当前章节标题；取不到时父组件传空串，工具行显示占位。 */
   title: string;
-  /** 全书百分比，0–100。 */
+  /** 整份文档的进度百分比，0–100。 */
   percentage: number;
   /** 翻页模式的当前页/总页；滚动模式不传。 */
   pageLabel?: string;

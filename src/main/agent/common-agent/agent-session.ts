@@ -248,7 +248,7 @@ export class AgentSession {
 
   /**
    * 设置系统提示，自下一次运行起生效。
-   * 同样不落日志：提示词按每次运行的上下文（如当前关联的书籍）现算，调用方负责组装。
+   * 同样不落日志：提示词按每次运行的上下文（如当前关联的资料）现算，调用方负责组装。
    */
   setSystemPrompt(systemPrompt: string): void {
     this.agent.setSystemPrompt(systemPrompt);
