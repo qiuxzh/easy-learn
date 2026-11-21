@@ -33,6 +33,8 @@ interface AgentSessionOptions {
 /** Options for AgentSession.prompt() */
 export interface PromptOptions {
   images?: ImageContent[];
+  /** 本条消息引用的资料 id，注入层据此组装提示；开发中，目前只送到会话层 */
+  resourceIds?: string[];
   /** 运行中如何排队：steer 在当前 turn 后注入，followUp 等本次运行结束。未指定则运行中拒绝。 */
   streamingBehavior?: 'steer' | 'followUp';
 }

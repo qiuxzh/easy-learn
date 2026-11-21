@@ -398,6 +398,8 @@ export interface StreamSendRequest {
   text: string;
   /** 本次消息携带的图片附件 */
   images?: ImageContent[];
+  /** 本条消息引用的资料 id，由主进程按 id 组装提示文案 */
+  resourceIds?: string[];
   /** 本次运行使用的思考级别。缺省视作 medium。 */
   thinkingLevel?: ThinkingLevel;
   /**

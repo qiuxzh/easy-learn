@@ -211,7 +211,7 @@ export class SessionService {
 
     // prompt() 直到运行结束才 resolve，因此不 await：请求需要立即返回。
     // 启动失败时补一个 agent_end，让前端从等待态里退出。
-    session.prompt(request.text, { images: request.images }).catch((error: unknown) => {
+    session.prompt(request.text, { images: request.images, resourceIds: request.resourceIds }).catch((error: unknown) => {
       console.error('[SessionService] 运行启动失败:', error);
       this.emitEvent(request.sessionId, { type: 'agent_end', messages: [] });
     });

@@ -121,7 +121,13 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
    * 失败提示与「首条消息后刷新会话列表」也只在这里处理一次。
    */
   const sendMessage = useCallback(
-    async (payload: { content: string; images: ImageContent[]; thinkingLevel: ThinkingLevel }) => {
+    async (payload: {
+      content: string;
+      images: ImageContent[];
+      /** 本条消息引用的资料 id，由主进程按 id 组装提示文案 */
+      resourceIds: string[];
+      thinkingLevel: ThinkingLevel;
+    }) => {
       const isFirstMessage =
         (useSessionStore.getState().sessionsMap[activeRef.current]?.messages.length ?? 0) === 0;
 
@@ -130,6 +136,7 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
           sessionId: activeRef.current,
           text: payload.content,
           images: payload.images,
+          resourceIds: payload.resourceIds,
           thinkingLevel: payload.thinkingLevel,
           ephemeral,
         });
