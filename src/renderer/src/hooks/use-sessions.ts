@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { SessionSummary } from '@shared/types/chat';
+import type { SessionSummary } from '@shared/api/chat-api';
 import { useSessionStore } from '@/stores/session-store';
 
 /** 会话清单发生变化（新建 / 改名 / 删除）时广播，其它已挂载的列表据此重新拉取 */

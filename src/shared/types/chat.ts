@@ -1,12 +1,9 @@
 /**
- * 会话模块跨进程共享的类型：会话事件及其依赖的消息结构。
+ * 内核与渲染层共享的核心类型：模型标识、消息内容、Agent 运行期事件。
  *
- * 内核（src/main/agent）与渲染层共用这一份定义，主进程从本文件导入而不再自行声明，
- * 避免同一份结构出现两处定义。只放需要跨越 IPC 的数据结构；工具定义、模型装配、
- * 上下文装载等纯内核类型仍留在主进程。
+ * 会话日志事件、压缩结果与会话对外事件属于持久化/会话层契约，放在
+ * `@shared/types/chat/session`。工具定义、模型装配、上下文装载等纯内核类型仍留在主进程。
  */
-
-import type { CompactionResult } from '@main/agent/common-agent/compaction/compaction';
 
 /** 内置的模型 API 种类。 */
 export type KnownApi =
@@ -207,16 +204,11 @@ export type AssistantMessageEvent =
     }
   | { type: 'error'; reason: Extract<StopReason, 'aborted' | 'error'>; error: AssistantMessage };
 
-export interface CustomAgentMessages {
-  // 默认为空 - 应用通过声明合并进行扩展
-}
-
 /**
  * AgentMessage：LLM 消息 + 自定义消息的联合。
  * 该抽象允许应用在保持与基础 LLM 消息的类型安全和兼容性的同时，
- * 添加自定义消息类型。
  */
-export type AgentMessage = Message | CustomAgentMessages[keyof CustomAgentMessages];
+export type AgentMessage = Message;
 
 /** 由助手消息发出的单个工具调用内容块。 */
 export type AgentToolCall = Extract<AssistantMessage['content'][number], { type: 'toolCall' }>;
@@ -252,180 +244,6 @@ export type AgentEvent =
       isError: boolean;
     };
 
-/** 待注入的排队消息变化，供界面展示尚未被消费的 steer / follow-up 消息。 */
-export interface QueueUpdateEvent {
-  type: 'queue_update';
-  steering: readonly string[];
-  followUp: readonly string[];
-}
-
-/**
- * 会话对外发出的事件：内核事件，以及会话自身的状态事件。
- * message_end 不使用内核版：会话层落库后要补日志坐标，因此在这里单独声明（见下）。
- */
-export type AgentSessionEvent =
-  | Exclude<AgentEvent, { type: 'message_end' }>
-  // 内核自己发出的 message_end 没有 entryId——消息定稿时还没写库；
-  // 会话层落库后补上这个坐标再转发，渲染层据此给已落定的消息打上身份。
-  | { type: 'message_end'; message: AgentMessage; entryId?: string }
-  | QueueUpdateEvent
-  | { type: 'compaction_start'; reason: 'manual' | 'threshold' | 'overflow' }
-  | {
-      type: 'compaction_end';
-      reason: 'manual' | 'threshold' | 'overflow';
-      result: CompactionResult | undefined;
-      aborted: boolean;
-      willRetry: boolean;
-      errorMessage?: string;
-    };
-
 /** 思考级别。 */
 export type ThinkingLevel = 'off' | 'medium' | 'max';
 // export type ThinkingLevel = "off"  | "low" | "medium" | "high" | "xhigh" | "max";
-
-/* ───────────────────── 会话日志（持久化投影，跨进程共用） ───────────────────── */
-
-/** 会话日志中一条 entry 的公共字段。 */
-export interface SessionEntryBase {
-  /** entry 种类判别字段，取值见 SessionEntry 的各成员。 */
-  type: string;
-  /** 稳定主键，也是分支点的寻址坐标。 */
-  id: string;
-  /** 创建时间，Unix 毫秒。 */
-  timestamp: number;
-}
-
-/** 一条 LLM 消息。进入 LLM 上下文。 */
-export interface SessionMessageEntry extends SessionEntryBase {
-  type: 'message';
-  message: AgentMessage;
-}
-
-/** 模型变更。不进上下文，仅用于回放会话的运行期设置。 */
-export interface ModelChangeEntry extends SessionEntryBase {
-  type: 'model_change';
-  provider: ProviderId;
-  modelId: string;
-}
-
-/** 上下文压缩标记。不进上下文，但决定上下文的截断点。 */
-export interface CompactionEntry extends SessionEntryBase {
-  type: 'compaction';
-  /** 压缩摘要，用于顶替被截断的历史消息。 */
-  summary: string;
-  /** 从此 entry（含）起的消息保留，之前的用 summary 顶替。指向 SessionMessageEntry.id。 */
-  firstKeptEntryId: string;
-  /** 压缩前的 token 数。 */
-  tokensBefore: number;
-  /** 生成摘要那次 LLM 调用的 token 用量。 */
-  usage?: Usage;
-}
-
-/** 会话日志中的一条 entry。 */
-export type SessionEntry = SessionMessageEntry | ModelChangeEntry | CompactionEntry;
-
-/* ───────────────────────────── 会话 IPC 契约 ───────────────────────────── */
-
-/** 会话列表项。 */
-export interface SessionSummary {
-  id: string;
-  title: string;
-  /** 创建时间，Unix 毫秒。 */
-  createdAt: number;
-  /** 最近活跃时间，Unix 毫秒。列表按此倒序、并据此分组。 */
-  updatedAt: number;
-  /** 是否正在运行中。 */
-  isRunning: boolean;
-}
-
-/** 会话运行态快照。 */
-export interface SessionRunState {
-  isRunning: boolean;
-  /** 正在生成、尚未落库的那条助手消息；空闲时为 undefined。 */
-  streamingMessage?: AgentMessage;
-}
-
-/** 打开会话请求。 */
-export interface OpenSessionRequest {
-  sessionId: string;
-}
-
-/** 打开会话响应：摘要、完整日志与运行态快照。 */
-export interface OpenSessionResult {
-  summary: SessionSummary;
-  entries: SessionEntry[];
-  run: SessionRunState;
-}
-
-/** 重命名会话请求。 */
-export interface RenameSessionRequest {
-  sessionId: string;
-  title: string;
-}
-
-/** 删除会话请求。 */
-export interface DeleteSessionRequest {
-  sessionId: string;
-}
-
-/**
- * 分支会话请求：新会话的引用指向 `entryId` 那条助手消息，此前的历史由父指针天然共享。
- * 零拷贝——只写一行会话记录。
- */
-export interface ForkSessionRequest {
-  /** 被分支的父会话。 */
-  sessionId: string;
-  /** 分支点：某轮最后一条助手消息的 entry id（见 SessionEntryBase.id）。 */
-  entryId: string;
-  /** 新会话标题；省略或留空时按源会话标题自动命名。 */
-  title?: string;
-}
-
-/** 分支会话响应：新会话的摘要，前端据此切换过去。 */
-export interface ForkSessionResult {
-  summary: SessionSummary;
-}
-
-/** 附件入库请求；images 省略时由主进程弹文件框让用户选择 */
-export interface AttachmentStoreRequest {
-  /** 待落盘的图片字节 */
-  images?: { bytes: Uint8Array; mimeType: string }[];
-}
-
-/** 发送消息请求。 */
-export interface StreamSendRequest {
-  sessionId: string;
-  text: string;
-  /** 本次消息携带的图片附件 */
-  images?: ImageContent[];
-  /** 本条消息引用的资料 id，由主进程按 id 组装提示文案 */
-  resourceIds?: string[];
-  /** 本次运行使用的思考级别。缺省视作 medium。 */
-  thinkingLevel?: ThinkingLevel;
-  /**
-   * 本次创建的会话是否为临时会话。
-   * 临时会话不进会话列表，且由前端在界面关闭时删除；会话行已存在时该标记不生效。
-   */
-  ephemeral?: boolean;
-}
-
-/** 发送消息响应。 */
-export interface StreamSendResponse {
-  sessionId: string;
-}
-
-/** 中止流式响应请求。 */
-export interface StreamAbortRequest {
-  sessionId: string;
-}
-
-/** 中止流式响应响应。 */
-export interface StreamAbortResponse {
-  success: boolean;
-}
-
-/** 后端推送给前端的会话事件。 */
-export interface ChatEventPayload {
-  sessionId: string;
-  event: AgentSessionEvent;
-}

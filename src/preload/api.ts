@@ -1,10 +1,10 @@
+import type { ImageContent } from '@shared/types/chat';
+import type { AttachmentStoreRequest } from '@shared/api/attachment-api';
 import type {
-  ChatEventPayload,
+  ChatFeedPayload,
   DeleteSessionRequest,
   ForkSessionRequest,
   ForkSessionResult,
-  AttachmentStoreRequest,
-  ImageContent,
   OpenSessionRequest,
   OpenSessionResult,
   RenameSessionRequest,
@@ -13,7 +13,7 @@ import type {
   StreamAbortResponse,
   StreamSendRequest,
   StreamSendResponse,
-} from '@shared/types/chat';
+} from '@shared/api/chat-api';
 import type { FileOpenRequest, FileOpenResult } from '@shared/types/file';
 import type {
   CreateFolderInput,
@@ -87,7 +87,7 @@ export const api = {
     ipcRenderer.invoke(IpcChannel.Chat_StreamAbort, params) as Promise<StreamAbortResponse>,
 
   // 流式响应 - main 主动推送，render 监听（监听逻辑在 chatStreamController 中初始化）
-  onChatEvent: (callback: (data: ChatEventPayload) => void) => {
+  onChatFeed: (callback: (data: ChatFeedPayload) => void) => {
     ipcRenderer.on(IpcChannel.Chat_Event, (_, data) => callback(data));
   },
 

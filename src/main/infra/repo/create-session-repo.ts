@@ -1,6 +1,6 @@
 import { desc, eq, inArray } from 'drizzle-orm';
 import type { DbHandle } from '@main/infra/db/connection';
-import { agentEntryTable, agentSessionTable } from '@main/infra/db/schema';
+import { sessionEventTable, agentSessionTable } from '@main/infra/db/schema';
 import type { AgentSessionRow } from '@main/infra/db/schema';
 import type { SessionEntity } from '@main/contracts/session';
 import type { SessionRepo } from '@main/contracts/session-repo';
@@ -13,8 +13,8 @@ function toSessionEntity(row: AgentSessionRow): SessionEntity {
 /**
  * 创建会话仓储。
  *
- * 会话是聚合根，回收 entry 也归这里管：`deleteWithEntries` 在一个事务里删会话行与已经
- * 判定为不可达的 entry。追加 entry 在 `createSessionEntryRepo` 里。
+ * 会话是聚合根，回收事件也归这里管：`deleteWithEvents` 在一个事务里删会话行与已经
+ * 判定为不可达的事件。追加事件在 `createSessionLogEntryRepo` 里。
  *
  * @param handle 已打开的数据库连接，由装配根传入
  */
@@ -27,7 +27,7 @@ export function createSessionRepo(handle: DbHandle): SessionRepo {
           .values({
             id: input.id,
             title: input.title,
-            tipEntryId: input.tipEntryId ?? null,
+            tipEventId: input.tipEventId ?? null,
             ephemeral: input.ephemeral ?? false,
             createdAt: input.now,
             updatedAt: input.now,
@@ -62,30 +62,30 @@ export function createSessionRepo(handle: DbHandle): SessionRepo {
         .run();
     },
 
-    findTip: id => {
+    findTipEventId: id => {
       const row = handle.db
-        .select({ tipEntryId: agentSessionTable.tipEntryId })
+        .select({ tipEventId: agentSessionTable.tipEventId })
         .from(agentSessionTable)
         .where(eq(agentSessionTable.id, id))
         .get();
-      return row?.tipEntryId ?? null;
+      return row?.tipEventId ?? null;
     },
 
-    existsByTip: tipEntryId =>
+    existsByTipEventId: tipEventId =>
       handle.db
         .select({ id: agentSessionTable.id })
         .from(agentSessionTable)
-        .where(eq(agentSessionTable.tipEntryId, tipEntryId))
+        .where(eq(agentSessionTable.tipEventId, tipEventId))
         .limit(1)
         .get() !== undefined,
 
-    deleteWithEntries: input => {
+    deleteWithEvents: input => {
       handle.transaction(() => {
         handle.db.delete(agentSessionTable).where(eq(agentSessionTable.id, input.id)).run();
-        if (input.entryIds.length > 0) {
+        if (input.eventIds.length > 0) {
           handle.db
-            .delete(agentEntryTable)
-            .where(inArray(agentEntryTable.id, input.entryIds))
+            .delete(sessionEventTable)
+            .where(inArray(sessionEventTable.id, input.eventIds))
             .run();
         }
       });

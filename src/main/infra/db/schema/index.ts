@@ -19,7 +19,12 @@ import {
   agentSessionUpdatedAtIndexSQL,
   agentSessionTipIndexSQL,
 } from './agent-session';
-import { agentEntryTable, agentEntrySQL, agentEntryParentIndexSQL } from './agent-entry';
+import {
+  sessionEventTable,
+  sessionEventSQL,
+  sessionEventParentIndexSQL,
+  sessionEventKindIndexSQL,
+} from './session-event';
 import {
   embedIndexTable,
   embedIndexSQL,
@@ -38,7 +43,7 @@ export {
   cardGroupTable,
   cardTable,
   agentSessionTable,
-  agentEntryTable,
+  sessionEventTable,
   embedIndexTable,
   attachmentTable,
   resourceTable,
@@ -50,7 +55,7 @@ export type { ResourceRow, InsertResourceRow } from './resource';
 export type { AttachmentRow, InsertAttachmentRow } from './attachment';
 export type { CardGroupRow, InsertCardGroupRow, CardRow, InsertCardRow } from './flashcard';
 export type { AgentSessionRow, InsertAgentSessionRow } from './agent-session';
-export type { AgentEntryRow, InsertAgentEntryRow } from './agent-entry';
+export type { SessionLogEntryRow, InsertSessionLogEntryRow } from './session-event';
 export type { EmbedIndexRow, InsertEmbedIndexRow } from './embed-index';
 export type { TaskRow, InsertTaskRow } from './task';
 export type { ResourceOcrPageRow, InsertResourceOcrPageRow } from './resource-ocr-page';
@@ -65,8 +70,9 @@ export const tableSQLs = [
   agentSessionSQL,
   agentSessionUpdatedAtIndexSQL,
   agentSessionTipIndexSQL,
-  agentEntrySQL,
-  agentEntryParentIndexSQL,
+  sessionEventSQL,
+  sessionEventParentIndexSQL,
+  sessionEventKindIndexSQL,
   embedIndexSQL,
   embedIndexFingerprintIndexSQL,
   embedIndexModelIndexSQL,

@@ -1,7 +1,7 @@
 /**
  * 架构门禁的唯一来源。
  *
- * 当前只约束 service 目录；books、chat、agent 暂不设门禁，后续迁移进 service 后再纳入。
+ * 当前只约束 service 目录；chat、agent 暂不设门禁，后续迁移进 service 后再纳入。
  * `from` 是源文件 glob，`to` 是项目内路径或 npm 包名；不使用 import alias。
  * architecture.check.ts 用 TypeScript 模块解析把模块说明符还原成真实路径再与门禁的项目路径目标比较，包名目标按字面量匹配，并检查门禁目标、tsconfig paths 与 from glob 是否失效。
  * ESLint 用同一份门禁数据生成 no-restricted-imports 规则做字面量匹配，在 lint 时提供不需要模块解析的早期反馈，不解析真实目标，也不检查漂移。
@@ -28,12 +28,24 @@ export const ARCHITECTURE_GATES = [
     from: ['src/main/infra/**'],
     forbid: [
       forbid('src/main/service', 'infra 不能依赖 service'),
-      forbid('src/main/books', 'infra 不能依赖 books'),
       forbid('src/main/chat', 'infra 不能依赖 chat'),
       forbid('src/main/agent', 'infra 不能依赖 agent'),
       forbid('src/main/ipc', 'infra 不能依赖 IPC'),
       forbid('src/main/bootstrap.ts', 'infra 不能依赖装配根'),
     ],
+  },
+  {
+    name: 'shared 不反向依赖 main 与 renderer',
+    from: ['src/shared/**'],
+    forbid: [
+      forbid('src/main', 'shared 不能依赖主进程'),
+      forbid('src/renderer', 'shared 不能依赖渲染进程'),
+    ],
+  },
+  {
+    name: 'main 不依赖 renderer',
+    from: ['src/main/**'],
+    forbid: [forbid('src/renderer', 'main 不能依赖渲染进程')],
   },
   {
     name: 'preload 不进入主进程',

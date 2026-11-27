@@ -327,8 +327,6 @@ async function runLoop(
 ): Promise<void> {
   // 标记上一轮turn的信息
   let lastCompletedTurnContext: PrepareNextTurnContext | undefined = undefined;
-  // 装steering和follow-up messages
-  let pendingMessages: AgentMessage[] = [];
 
   // context和config可能会中途被修改，使用最新的
   let currentContext = initialContext;
@@ -337,100 +335,72 @@ async function runLoop(
   // tool执行完成后，还需要再进行一轮，用于把结果给AI
   let shouldNextTurn = true;
 
-  while (true) {
-    // 每执行完一次就代表执行完了一个turn
-    // 执行完turn后context可能会受到hooks的影响有变化（如上下文压缩），因此使用 currentContext
-    while (shouldNextTurn || pendingMessages.length > 0) {
-      shouldNextTurn = false;
-      if (lastCompletedTurnContext) {
-        // 以下是两个turn之间的操作
-        const nextTurnSnapShot = await currentConfig.prepareNextTurn?.(lastCompletedTurnContext);
-        if (nextTurnSnapShot) {
-          if (nextTurnSnapShot.context) {
-            currentContext = nextTurnSnapShot.context;
-          }
-          if (nextTurnSnapShot.model) {
-            currentConfig.model = nextTurnSnapShot.model;
-          }
-          if (nextTurnSnapShot.thinkingLevel) {
-            currentConfig.reasoning = nextTurnSnapShot.thinkingLevel;
-          }
+  while (shouldNextTurn) {
+    shouldNextTurn = false;
+
+    if (lastCompletedTurnContext) {
+      // 两个 turn 之间的操作
+      const nextTurnSnapShot = await currentConfig.prepareNextTurn?.(lastCompletedTurnContext);
+      if (nextTurnSnapShot) {
+        if (nextTurnSnapShot.context) {
+          currentContext = nextTurnSnapShot.context;
         }
-
-        // 准备过程可能耗时较长（例如上下文压缩 compaction），这期间steer的消息也会被获取
-        // 只有pendingMessages为空时，才会拉取steering消息，防止 one-at-a-time 获取到多个消息
-        // 可以提升用户的体验，让steering早点响应
-        if (pendingMessages.length === 0) {
-          pendingMessages = (await currentConfig.getSteeringMessages?.()) || [];
+        if (nextTurnSnapShot.model) {
+          currentConfig.model = nextTurnSnapShot.model;
         }
-
-        // 拉取steering消息
-        await emit({ type: 'turn_start' });
-      }
-
-      if (pendingMessages.length > 0) {
-        for (const message of pendingMessages) {
-          await emit({ type: 'message_start', message });
-          await emit({ type: 'message_end', message });
-          // 注入的消息同样要进上下文与本轮汇总，否则模型看不到它们
-          currentContext.messages.push(message);
-          newMessages.push(message);
-        }
-        pendingMessages = [];
-      }
-
-      // streamAssistantResponse 内部会emit事件
-      const message = await streamAssistantResponse(
-        currentContext,
-        currentConfig,
-        streamFn,
-        emit,
-        signal
-      );
-      newMessages.push(message);
-
-      if (message.stopReason === 'error' || message.stopReason === 'aborted') {
-        await emit({ type: 'turn_end', message, toolResults: [] });
-        await emit({ type: 'agent_end', messages: newMessages });
-        return;
-      }
-
-      const toolCalls: ToolCall[] = message.content.filter(c => c.type === 'toolCall');
-
-      const toolResults: ToolResultMessage[] = [];
-      if (toolCalls.length > 0) {
-        let executedToolBatch = await executeToolCalls(
-          currentContext,
-          message,
-          currentConfig,
-          signal,
-          emit
-        );
-        toolResults.push(...executedToolBatch.messages);
-        shouldNextTurn = !executedToolBatch.terminate;
-
-        for (const toolResult of toolResults) {
-          newMessages.push(toolResult);
-          currentContext.messages.push(toolResult);
+        if (nextTurnSnapShot.thinkingLevel) {
+          currentConfig.reasoning = nextTurnSnapShot.thinkingLevel;
         }
       }
 
-      await emit({ type: 'turn_end', message, toolResults });
-      // 当前turn的快照
-      lastCompletedTurnContext = {
-        context: currentContext,
-        message,
-        newMessages,
-        toolResults,
-      };
+      await emit({ type: 'turn_start' });
     }
 
-    // 获取需要处理的follow-up消息
-    let followUpMessages = (await currentConfig.getFollowUpMessages?.()) || [];
+    // streamAssistantResponse 内部会emit事件
+    const message = await streamAssistantResponse(
+      currentContext,
+      currentConfig,
+      streamFn,
+      emit,
+      signal
+    );
+    newMessages.push(message);
 
-    if (followUpMessages.length > 0) {
-      pendingMessages = followUpMessages;
-    } else {
+    if (message.stopReason === 'error' || message.stopReason === 'aborted') {
+      await emit({ type: 'turn_end', message, toolResults: [] });
+      await emit({ type: 'agent_end', messages: newMessages });
+      return;
+    }
+
+    const toolCalls: ToolCall[] = message.content.filter(c => c.type === 'toolCall');
+
+    const toolResults: ToolResultMessage[] = [];
+    if (toolCalls.length > 0) {
+      const executedToolBatch = await executeToolCalls(
+        currentContext,
+        message,
+        currentConfig,
+        signal,
+        emit
+      );
+      toolResults.push(...executedToolBatch.messages);
+      shouldNextTurn = !executedToolBatch.terminate;
+
+      for (const toolResult of toolResults) {
+        newMessages.push(toolResult);
+        currentContext.messages.push(toolResult);
+      }
+    }
+
+    await emit({ type: 'turn_end', message, toolResults });
+    lastCompletedTurnContext = {
+      context: currentContext,
+      message,
+      newMessages,
+      toolResults,
+    };
+
+    if (await currentConfig.shouldStopAfterTurn?.(lastCompletedTurnContext)) {
       break;
     }
   }

@@ -1,14 +1,14 @@
 import type { DbHandle } from '@main/infra/db/connection';
 import type { AttachmentRepo } from '@main/contracts/attachment-repo';
 import type { CardGroupRepo, CardRepo } from '@main/contracts/card-repo';
-import type { SessionEntryRepo, SessionRepo } from '@main/contracts/session-repo';
+import type { SessionLogEntryRepo, SessionRepo } from '@main/contracts/session-repo';
 import type { EmbedIndexRepo, EmbedVectorRepo } from '@main/contracts/embed-repo';
 import { createAttachmentRepo } from './create-attachment-repo';
 import { createCardGroupRepo } from './create-card-group-repo';
 import { createCardRepo } from './create-card-repo';
 import { createEmbedIndexRepo } from './create-embed-index-repo';
 import { createEmbedVectorRepo } from './create-embed-vector-repo';
-import { createSessionEntryRepo } from './create-session-entry-repo';
+import { createSessionLogEntryRepo } from './create-session-event-repo';
 import { createSessionRepo } from './create-session-repo';
 import { createResourceRepo } from './create-resource-repo';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
@@ -24,7 +24,7 @@ export interface Repos {
   cardRepo: CardRepo;
   cardGroupRepo: CardGroupRepo;
   sessionRepo: SessionRepo;
-  sessionEntryRepo: SessionEntryRepo;
+  sessionLogEntryRepo: SessionLogEntryRepo;
   embedIndexRepo: EmbedIndexRepo;
   embedVectorRepo: EmbedVectorRepo;
   resourceRepo: ResourceRepo;
@@ -49,7 +49,7 @@ export function createRepos(db: DbHandle): Repos {
     cardRepo: createCardRepo(db),
     cardGroupRepo: createCardGroupRepo(db),
     sessionRepo: createSessionRepo(db),
-    sessionEntryRepo: createSessionEntryRepo(db),
+    sessionLogEntryRepo: createSessionLogEntryRepo(db),
     embedIndexRepo,
     embedVectorRepo,
     resourceRepo: createResourceRepo(db),

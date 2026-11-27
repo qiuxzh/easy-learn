@@ -1,4 +1,4 @@
-import type { StreamSendRequest } from '@shared/types/chat';
+import type { StreamSendRequest } from '@shared/api/chat-api';
 import { useSessionStore } from '@/stores/session-store';
 
 /**

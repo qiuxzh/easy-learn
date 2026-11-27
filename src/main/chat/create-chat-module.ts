@@ -6,7 +6,7 @@ import type { LibraryService } from '@main/service/library/library-service';
 import type { ResourceReaderService } from '@main/service/library/resource-reader-service';
 import type { ResourceRetrievalService } from '@main/service/library/resource-retrieval-service';
 import type { CardModule } from '@main/service/create-card-module';
-import { createSessionLog } from '@main/agent/common-agent/session-manager';
+import { createSessionStore } from '@main/agent/common-agent/session-manager';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
 import { SessionService } from './session-service';
 import { createReadingAgent } from './reading-agent';
@@ -61,9 +61,9 @@ export function createChatModule(deps: ChatModuleDeps): ChatModule {
 
   const session = new SessionService({
     sessionRepo: deps.repos.sessionRepo,
-    log: createSessionLog({
+    store: createSessionStore({
       sessionRepo: deps.repos.sessionRepo,
-      entryRepo: deps.repos.sessionEntryRepo,
+      entryRepo: deps.repos.sessionLogEntryRepo,
     }),
     attachmentService: deps.attachmentService,
     modelConfig: deps.modelConfig,

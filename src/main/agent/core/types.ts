@@ -11,14 +11,6 @@ import type {
 import { Model, StreamOptions } from '../model/types';
 import { AgentContext, AgentToolResult, ToolExecutionMode } from './agent';
 
-/**
- * 控制当 Agent 循环到达队列排空点时会注入多少条排队中的用户消息。
- *
- * - "all"：在该点排空并注入所有排队消息。
- * - "one-at-a-time"：仅排空并注入最旧的一条排队消息，其余消息留给后续的排空点。
- */
-export type QueueMode = 'all' | 'one-at-a-time';
-
 /** 传递给 `beforeToolCall` 的上下文。 */
 export interface BeforeToolCallContext {
   /** 请求此工具调用的助手消息。 */
@@ -170,11 +162,8 @@ export interface AgentLoopConfig extends StreamOptions {
   /**
    * 在每个 turn 完全结束且已发出 `turn_end` 后调用。
    *
-   * 若返回 true，循环会在轮询 steering 或 follow-up 队列之前发出 `agent_end`
-   * 并退出，不再发起另一次 LLM 调用。当前的助手响应及任何工具执行都会正常完成。
-   * 此回调能看到已完成的 turn 上下文，并在 `prepareNextTurn` 之前运行。
-   *
-   * 用于在当前位置请求优雅停止，例如在上下文变得过满之前。
+   * 若返回 true，循环会在下一次 LLM 调用之前发出 `agent_end` 并退出。
+   * 当前的助手响应及任何工具执行都会正常完成。
    *
    * 约定：不得抛出异常或返回被拒绝的 Promise。抛出异常会中断底层 Agent 循环，
    * 且不会产生正常的事件序列。
@@ -189,31 +178,6 @@ export interface AgentLoopConfig extends StreamOptions {
   prepareNextTurn?: (
     context: PrepareNextTurnContext
   ) => AgentLoopTurnUpdate | undefined | Promise<AgentLoopTurnUpdate | undefined>;
-
-  /**
-   * 返回要在运行中途注入对话的 steering 消息。
-   *
-   * 在当前助手 turn 完成其工具调用后调用，除非 `shouldStopAfterTurn` 先行退出。
-   * 若返回消息，它们会在下一次 LLM 调用前被添加到上下文中。
-   * 当前助手消息中的工具调用不会被跳过。
-   *
-   * 用于在 Agent 工作过程中对其"引导"（steering）。
-   *
-   * 约定：不得抛出异常或返回被拒绝的 Promise。无 steering 消息可用时返回 []。
-   */
-  getSteeringMessages?: () => Promise<AgentMessage[]>;
-
-  /**
-   * 返回在 Agent 本会停止之后需要处理的 follow-up 消息。
-   *
-   * 当 Agent 不再有工具调用且没有 steering 消息时调用。
-   * 若返回消息，它们会被添加到上下文中，Agent 会以另一个 turn 继续。
-   *
-   * 用于应等到 Agent 完成之后再处理的后续消息。
-   *
-   * 约定：不得抛出异常或返回被拒绝的 Promise。无 follow-up 消息可用时返回 []。
-   */
-  getFollowUpMessages?: () => Promise<AgentMessage[]>;
 
   /**
    * 工具执行模式。

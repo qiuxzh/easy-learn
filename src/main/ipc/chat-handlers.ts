@@ -6,7 +6,7 @@ import type {
   RenameSessionRequest,
   StreamAbortRequest,
   StreamSendRequest,
-} from '@shared/types/chat';
+} from '@shared/api/chat-api';
 import type { SessionService } from '@main/chat/session-service';
 import { registerDirectHandler } from './register-handler';
 

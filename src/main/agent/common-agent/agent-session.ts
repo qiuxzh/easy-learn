@@ -1,14 +1,12 @@
+import type { AgentEvent, AgentMessage, ImageContent, ThinkingLevel } from '@shared/types/chat';
 import type {
-  AgentEvent,
-  AgentMessage,
-  AgentSessionEvent,
-  ImageContent,
-  SessionEntry,
-  TextContent,
-  ThinkingLevel,
-} from '@shared/types/chat';
+  ChatFeedEvent,
+  ChatTransientEvent,
+  SessionLogEntry,
+} from '@shared/types/chat/session';
+import { randomUUID } from 'node:crypto';
 import { Agent } from '../core/agent';
-import { SessionManager } from './session-manager';
+import { SessionManager, compactionSummaryMessage } from './session-manager';
 import {
   CompactionPreparation,
   CompactionResult,
@@ -33,25 +31,8 @@ interface AgentSessionOptions {
 /** Options for AgentSession.prompt() */
 export interface PromptOptions {
   images?: ImageContent[];
-  /** 本条消息引用的资料 id，注入层据此组装提示；开发中，目前只送到会话层 */
+  /** 本条消息引用的资料 id；注入层开发中，目前只把 id 送到会话层，尚未组装提示文案 */
   resourceIds?: string[];
-  /** 运行中如何排队：steer 在当前 turn 后注入，followUp 等本次运行结束。未指定则运行中拒绝。 */
-  streamingBehavior?: 'steer' | 'followUp';
-}
-
-/** 取出用户消息中的文本，用于与排队记录比对。 */
-function extractMessageText(message: AgentMessage): string {
-  if (message.role !== 'user') {
-    return '';
-  }
-  const { content } = message;
-  if (typeof content === 'string') {
-    return content;
-  }
-  return content
-    .filter((part): part is TextContent => part.type === 'text')
-    .map(part => part.text)
-    .join('');
 }
 
 /**
@@ -66,15 +47,25 @@ export class AgentSession {
   readonly sessionManager: SessionManager;
 
   /** 事件订阅者，由池 / IPC 层注册。 */
-  private readonly listeners = new Set<(event: AgentSessionEvent) => Promise<void> | void>();
-  /** 会话级运行标志：agent_start 置位，agent_end 且监听器结算完成后清除。 */
+  private readonly listeners = new Set<(event: ChatFeedEvent) => Promise<void> | void>();
+  /** 会话级运行标志：prompt/agent_start 置位，agent_end 且监听器结算完成后清除。 */
   private _isAgentRunActive = false;
   private _unsubscribeAgent: undefined | (() => void);
 
-  /** 尚未注入的 steer 消息文本，仅用于界面展示。 */
-  private _steeringMessages: string[] = [];
-  /** 尚未注入的 follow-up 消息文本，仅用于界面展示。 */
-  private _followUpMessages: string[] = [];
+  /** 当前运行；没有运行（含启动前压缩阶段）时为 undefined。 */
+  private _run:
+    | {
+        runId: string;
+        startedAt: number;
+        turn: number;
+        assistantEntryId?: string;
+      }
+    | undefined;
+  /** 正在流式生成的那条消息的 id；message_end 落库时复用。 */
+  private _streamingMessageId: string | undefined;
+  /** 压缩被用户中断；用于避免中断后仍然启动本次运行。 */
+  private _compactionAborted = false;
+
   private compactionAbortController: AbortController | undefined;
 
   constructor(options: AgentSessionOptions) {
@@ -82,6 +73,14 @@ export class AgentSession {
     this.sessionManager = options.sessionManager;
     // 用箭头函数包一层：内核按普通函数调用监听器，方法引用会丢失 this
     this._unsubscribeAgent = this.agent.subscribe(event => this._handleAgentEvent(event));
+    // 压缩摘要不进内核状态，只在每次请求前拼到消息副本的最前面
+    this.agent.transformContext = async messages => {
+      const compaction = this.sessionManager.latestCompaction();
+      if (!compaction) {
+        return messages;
+      }
+      return [compactionSummaryMessage(compaction), ...messages];
+    };
     this._initNextTurnRefresh();
   }
 
@@ -89,106 +88,170 @@ export class AgentSession {
    * 内核事件的唯一出口。
    * 各分支按事件类型划分，落库、运行标志、队列展示都在这里同步。
    */
-  private async _handleAgentEvent(event: AgentEvent) {
-    // Agent 生命周期
+  private async _handleAgentEvent(event: AgentEvent): Promise<void> {
     if (event.type === 'agent_start') {
+      await this._ensureRun();
       this._isAgentRunActive = true;
-      await this._emit(event);
+      return;
     }
+
     if (event.type === 'agent_end') {
-      await this._emit(event);
-      // 监听器全部结算完成后才算空闲
-      this._isAgentRunActive = false;
-    }
-
-    // Turn 生命周期：一个 turn 指一次助手响应及其工具调用/结果
-    if (event.type === 'turn_start') {
-      await this._emit(event);
-    }
-    if (event.type === 'turn_end') {
-      await this._emit(event);
-    }
-
-    // 消息生命周期
-    if (event.type === 'message_start') {
-      // 排队消息被注入时会重新走一遍消息生命周期，此时把它从待展示列表移除
-      if (event.message.role === 'user') {
-        await this._consumeQueuedMessage(event.message);
+      // 运行结局以最后一条助手消息为准；没有助手消息时视作空 run 正常结束
+      const lastAssistant = [...event.messages]
+        .reverse()
+        .find(message => message.role === 'assistant');
+      if (lastAssistant?.role === 'assistant' && lastAssistant.stopReason === 'aborted') {
+        await this._finishRun('aborted');
+      } else if (lastAssistant?.role === 'assistant' && lastAssistant.stopReason === 'error') {
+        await this._finishRun('error', lastAssistant.errorMessage);
+      } else {
+        await this._finishRun('completed');
       }
-      await this._emit(event);
+      return;
     }
+
+    if (event.type === 'turn_start') {
+      if (!this._run) return;
+      this._run.turn += 1;
+      await this._emitTransient({
+        type: 'turn_start',
+        runId: this._run.runId,
+        turn: this._run.turn,
+      });
+      return;
+    }
+
+    if (event.type === 'turn_end') {
+      if (!this._run) return;
+      await this._emitTransient({
+        type: 'turn_end',
+        runId: this._run.runId,
+        turn: this._run.turn,
+        message: event.message,
+        toolResults: event.toolResults,
+      });
+      return;
+    }
+
+    if (event.type === 'message_start') {
+      this._streamingMessageId = randomUUID();
+      const { message } = event;
+      if (message.role === 'user' || message.role === 'assistant') {
+        await this._emitTransient({
+          type: 'message_start',
+          messageId: this._streamingMessageId,
+          message,
+        });
+      }
+      return;
+    }
+
     if (event.type === 'message_update') {
       // 助手消息的流式增量，不落库
-      await this._emit(event);
-    }
-    if (event.type === 'message_end') {
-      // 凡落库的消息，message_end 都带它在会话树里的 entry id，渲染层据此给这条消息打上身份
-      const { message } = event;
-      if (
-        message.role === 'user' ||
-        message.role === 'assistant' ||
-        message.role === 'toolResult'
-      ) {
-        const entryId = this.sessionManager.appendMessage(message);
-        await this._emit({ ...event, entryId });
-        return;
-      }
-      await this._emit({ ...event });
+      if (event.message.role !== 'assistant' || !this._streamingMessageId) return;
+      await this._emitTransient({
+        type: 'message_update',
+        messageId: this._streamingMessageId,
+        assistantMessageEvent: event.assistantMessageEvent,
+      });
+      return;
     }
 
-    // 工具执行生命周期
-    if (event.type === 'tool_execution_start') {
-      await this._emit(event);
+    if (event.type === 'message_end') {
+      const { message } = event;
+      if (
+        message.role !== 'user' &&
+        message.role !== 'assistant' &&
+        message.role !== 'toolResult'
+      ) {
+        return;
+      }
+
+      // 消息 id 在 message_start 生成，落库时直接复用，前端无需再替换节点
+      const messageId = this._streamingMessageId ?? randomUUID();
+      this._streamingMessageId = undefined;
+      const entryId = this.sessionManager.appendMessage(message, messageId);
+      if (message.role === 'assistant' && this._run) {
+        this._run.assistantEntryId = entryId;
+      }
+      const entry = this.sessionManager.getEntry(entryId);
+      if (entry) await this._emitLog(entry);
+      return;
     }
+
+    if (event.type === 'tool_execution_start') {
+      await this._emitTransient({
+        type: 'tool_start',
+        toolCallId: event.toolCallId,
+        toolName: event.toolName,
+        args: event.args,
+      });
+      return;
+    }
+
     if (event.type === 'tool_execution_end') {
-      await this._emit(event);
+      await this._emitTransient({
+        type: 'tool_end',
+        toolCallId: event.toolCallId,
+        status: event.isError ? 'error' : 'success',
+        endedAt: Date.now(),
+      });
     }
   }
 
   /** 把事件依次交给订阅者，严格串行。 */
-  private async _emit(event: AgentSessionEvent): Promise<void> {
-    // console.log('AgentSessionEvent: ', event);
+  private async _emit(feed: ChatFeedEvent): Promise<void> {
     for (const listener of this.listeners) {
-      await listener(event);
+      await listener(feed);
     }
   }
 
-  /** 广播排队消息的当前快照。 */
-  private async _emitQueueUpdate(): Promise<void> {
-    await this._emit({
-      type: 'queue_update',
-      steering: [...this._steeringMessages],
-      followUp: [...this._followUpMessages],
+  /** 推送一条已落库的日志记录。 */
+  private async _emitLog(entry: SessionLogEntry): Promise<void> {
+    await this._emit({ channel: 'log', entry });
+  }
+
+  /** 推送一条只影响当前界面的过程事件。 */
+  private async _emitTransient(event: ChatTransientEvent): Promise<void> {
+    await this._emit({ channel: 'transient', event });
+  }
+
+  /** 确保当前运行存在，并发出 run_start。 */
+  private async _ensureRun(): Promise<void> {
+    if (this._run) return;
+    this._run = {
+      runId: randomUUID(),
+      startedAt: Date.now(),
+      turn: 0,
+    };
+    await this._emitTransient({
+      type: 'run_start',
+      runId: this._run.runId,
+      startedAt: this._run.startedAt,
     });
   }
 
-  /** 排队消息被注入后，从待展示列表中移除对应的一条文本。 */
-  private async _consumeQueuedMessage(message: AgentMessage): Promise<void> {
-    const text = extractMessageText(message);
-    const steeringIndex = this._steeringMessages.indexOf(text);
-    if (steeringIndex >= 0) {
-      this._steeringMessages.splice(steeringIndex, 1);
-    } else {
-      const followUpIndex = this._followUpMessages.indexOf(text);
-      if (followUpIndex < 0) {
-        return;
-      }
-      this._followUpMessages.splice(followUpIndex, 1);
-    }
-    await this._emitQueueUpdate();
-  }
+  /** 结束当前运行：落一条 run_end，然后清掉运行期状态。 */
+  private async _finishRun(
+    status: 'completed' | 'aborted' | 'error',
+    errorMessage?: string
+  ): Promise<void> {
+    const run = this._run;
+    this._run = undefined;
+    this._streamingMessageId = undefined;
+    this._isAgentRunActive = false;
+    if (!run) return;
 
-  /** 组装一条用户消息。 */
-  private _buildUserMessage(text: string, images?: ImageContent[]): AgentMessage {
-    const content: (TextContent | ImageContent)[] = [];
-    // 纯图片消息不写入空文本块，部分接口会拒绝空内容块
-    if (text) {
-      content.push({ type: 'text', text });
-    }
-    if (images && images.length > 0) {
-      content.push(...images);
-    }
-    return { role: 'user', content, timestamp: Date.now() };
+    const entryId = this.sessionManager.appendRunEnd({
+      runId: run.runId,
+      status,
+      startedAt: run.startedAt,
+      endedAt: Date.now(),
+      assistantEntryId: run.assistantEntryId,
+      errorMessage,
+    });
+    const entry = this.sessionManager.getEntry(entryId);
+    if (entry) await this._emitLog(entry);
   }
 
   /** 解除对内核 Agent 的事件订阅。 */
@@ -198,7 +261,7 @@ export class AgentSession {
   }
 
   /** 订阅会话事件，返回取消订阅的函数。 */
-  subscribe(listener: (event: AgentSessionEvent) => Promise<void> | void): () => void {
+  subscribe(listener: (feed: ChatFeedEvent) => Promise<void> | void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -226,26 +289,37 @@ export class AgentSession {
   }
 
   /** 当前分支的会话日志，根 → 末端。 */
-  getEntries(): readonly SessionEntry[] {
+  getEntries(): readonly SessionLogEntry[] {
     return this.sessionManager.getEntries();
-  }
-
-  /** 尚未注入的 steer 消息文本。 */
-  getSteeringMessages(): readonly string[] {
-    return this._steeringMessages;
-  }
-
-  /** 尚未注入的 follow-up 消息文本。 */
-  getFollowUpMessages(): readonly string[] {
-    return this._followUpMessages;
   }
 
   /**
    * 设置会话思考级别，自下一次运行起生效。
-   * 只改内核状态：思考级别不属于会话配置，不落日志，由每次运行显式带上。
+   * 创建会话时不落库；之后只有真正变化才追加 thinking_change。
    */
   setThinkingLevel(thinkingLevel: ThinkingLevel): void {
+    if (this.agent.state.thinkingLevel === thinkingLevel) {
+      return;
+    }
     this.agent.setThinkingLevel(thinkingLevel);
+    const eventId = this.sessionManager.appendThinkingChange(thinkingLevel);
+    const event = this.sessionManager.getEntry(eventId);
+    if (event) void this._emitLog(event);
+  }
+
+  /**
+   * 设置会话模型，自下一次运行起生效。
+   * 创建会话时不落库；之后只有真正变化才追加 model_change。
+   */
+  setModel(model: Model<any>): void {
+    const current = this.agent.state.model;
+    if (current.provider === model.provider && current.id === model.id) {
+      return;
+    }
+    this.agent.setModel(model);
+    const eventId = this.sessionManager.appendModelChange(model.provider, model.id);
+    const event = this.sessionManager.getEntry(eventId);
+    if (event) void this._emitLog(event);
   }
 
   /**
@@ -258,58 +332,35 @@ export class AgentSession {
 
   /**
    * 发起一次运行。
-   * 运行中调用必须给出 streamingBehavior，否则抛错，避免内核并发运行。
+   * 运行中调用会抛错，避免内核并发运行。
    */
   async prompt(text: string, options?: PromptOptions): Promise<void> {
     if (this._isAgentRunActive) {
-      if (!options?.streamingBehavior) {
-        throw new Error('会话正在运行中，请等待完成，或通过 streamingBehavior 排队');
-      }
-      if (options.streamingBehavior === 'steer') {
-        await this.steer(text, options.images);
-      } else {
-        await this.followUp(text, options.images);
-      }
-      return;
+      throw new Error('会话正在运行中，请等待完成');
     }
 
     this._isAgentRunActive = true;
+    this._compactionAborted = false;
     try {
+      await this._ensureRun();
       // run 开始前先检查一次：单轮 run（模型不调工具）没有 turn 间钩子，只能在这里兜住
       await this._compactIfNeeded(this.agent.state.messages);
+      if (this._compactionAborted) {
+        // 压缩被中断时 run 还没真正启动，补一条 run_end 再返回
+        await this._finishRun('aborted');
+        return;
+      }
       await this.agent.prompt(text, options?.images);
     } catch (error) {
-      // agent_start 未触发时不会有 agent_end 来复位运行标志
-      this._isAgentRunActive = false;
+      // agent_end 未触发时不会有收尾逻辑，这里补运行结局
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      await this._finishRun(this._compactionAborted ? 'aborted' : 'error', errorMessage);
       throw error;
     }
   }
 
-  /** 运行中插话：在当前助手 turn 的工具结果之后注入。 */
-  async steer(text: string, images?: ImageContent[]): Promise<void> {
-    this._steeringMessages.push(text);
-    await this._emitQueueUpdate();
-    this.agent.steer(this._buildUserMessage(text, images));
-  }
-
-  /** 运行中追加：本次运行本要结束时接着执行。 */
-  async followUp(text: string, images?: ImageContent[]): Promise<void> {
-    this._followUpMessages.push(text);
-    await this._emitQueueUpdate();
-    this.agent.followUp(this._buildUserMessage(text, images));
-  }
-
-  /** 清空尚未注入的排队消息。 */
-  async clearQueue(): Promise<void> {
-    this.agent.clearAllQueues();
-    this._steeringMessages = [];
-    this._followUpMessages = [];
-    await this._emitQueueUpdate();
-  }
-
-  /** 中断当前运行，并丢弃尚未注入的排队消息。 */
+  /** 中断当前运行。 */
   async abort(): Promise<void> {
-    await this.clearQueue();
     this.compactionAbortController?.abort();
     this.agent.abort();
   }
@@ -333,6 +384,10 @@ export class AgentSession {
   private _initNextTurnRefresh(): void {
     this.agent.prepareNextTurn = async turn => {
       const compacted = await this._compactIfNeeded(turn.context.messages);
+      // 压缩被中断时不能再起下一个 turn，交给内核按 aborted 收尾
+      if (this._compactionAborted) {
+        throw new Error('上下文压缩已中断');
+      }
       if (!compacted) return undefined;
       return { context: { ...turn.context, messages: this.agent.state.messages.slice() } };
     };
@@ -347,7 +402,14 @@ export class AgentSession {
     if (!model || model.contextWindow <= 0) return false;
 
     const settings = DEFAULT_COMPACTION_SETTINGS;
-    if (!shouldCompact(estimateContextTokens(messages).tokens, model.contextWindow, settings)) {
+    // 压缩摘要不在 state.messages 里，但请求时会被 transformContext 拼回最前面，估算要算上它
+    const compaction = this.sessionManager.latestCompaction();
+    const requestMessages = compaction
+      ? [compactionSummaryMessage(compaction), ...messages]
+      : messages;
+    if (
+      !shouldCompact(estimateContextTokens(requestMessages).tokens, model.contextWindow, settings)
+    ) {
       return false;
     }
     return this._runCompaction('threshold', settings);
@@ -355,7 +417,7 @@ export class AgentSession {
 
   /**
    * 执行一次压缩：准备摘要窗口 → 独立 LLM 请求生成摘要 → 落库并替换上下文。
-   * 失败（含被中断）只发事件、不抛错，运行照常继续。
+   * 失败只发事件、不抛错；被中断时标记本次运行不再启动。
    */
   private async _runCompaction(
     reason: 'manual' | 'threshold' | 'overflow',
@@ -371,7 +433,17 @@ export class AgentSession {
     // 摘要请求可能耗时较长，期间允许用户中断
     this.compactionAbortController = new AbortController();
     const signal = this.compactionAbortController.signal;
-    await this._emit({ type: 'compaction_start', reason });
+    await this._emitTransient({ type: 'compaction_start', reason });
+
+    const emitAborted = async (): Promise<false> => {
+      this._compactionAborted = true;
+      await this._emitTransient({
+        type: 'compaction_end',
+        reason,
+        aborted: true,
+      });
+      return false;
+    };
 
     try {
       const summary = await compact({
@@ -382,37 +454,23 @@ export class AgentSession {
         signal,
       });
 
-      if (signal.aborted) {
-        await this._emit({
-          type: 'compaction_end',
-          reason,
-          result: undefined,
-          aborted: true,
-          willRetry: false,
-        });
-        return false;
-      }
+      if (signal.aborted) return emitAborted();
 
       const tokensBefore = estimateContextTokens(
         this.sessionManager.buildContext().messages
       ).tokens;
-      const result = this._commitCompaction(preparation, summary, tokensBefore);
-      await this._emit({
-        type: 'compaction_end',
-        reason,
-        result,
-        aborted: false,
-        willRetry: false,
-      });
+      await this._commitCompaction(preparation, summary, tokensBefore);
+      // 成功时只落 compaction 记录，不再发同语义的 compaction_end
       return true;
     } catch (error) {
+      // 中断会让摘要请求以 AbortError 结束；这是主动取消，不是压缩失败
+      if (signal.aborted) return emitAborted();
+
       const errorMessage = error instanceof Error ? error.message : 'compaction failed';
-      await this._emit({
+      await this._emitTransient({
         type: 'compaction_end',
         reason,
-        result: undefined,
         aborted: false,
-        willRetry: false,
         errorMessage:
           reason === 'overflow'
             ? `Context overflow recovery failed: ${errorMessage}`
@@ -425,26 +483,34 @@ export class AgentSession {
   }
 
   /**
-   * 落库 + 替换内存消息：写一条 compaction entry，再把内核的 messages 换成「摘要 + 保留区」。
+   * 落库 + 替换内存消息：写一条压缩记录，再把内核的 messages 换成保留区。
+   * 摘要不进 `state.messages`，由 transformContext 在请求期放到消息副本最前面。
    * 内核每次 run 都从 state.messages 重新快照，不换这里的话压缩只对本次 run 有效。
    */
-  private _commitCompaction(
+  private async _commitCompaction(
     preparation: CompactionPreparation,
     summary: CompactionSummary,
     tokensBefore: number
-  ): CompactionResult {
-    const { firstKeptEntryId } = preparation;
-    this.sessionManager.appendCompaction({ ...summary, firstKeptEntryId, tokensBefore });
+  ): Promise<CompactionResult> {
+    const { firstKeptEventId } = preparation;
+    const eventId = this.sessionManager.appendCompaction({
+      ...summary,
+      firstKeptEventId,
+      tokensBefore,
+    });
+    const entry = this.sessionManager.getEntry(eventId);
+    if (entry) await this._emitLog(entry);
 
-    // buildContext 会按刚才写入的压缩标记截断，取出压缩后真正该进上下文的消息
-    const messages = this.sessionManager.buildContext().messages;
-    this.agent.state.messages = messages;
+    const projection = this.sessionManager.buildProjection();
+    this.agent.replaceMessages(projection.messages);
 
+    // 实际请求 = 摘要 + 保留区；buildContext 仍保留这个合成视图
+    const requestMessages = this.sessionManager.buildContext().messages;
     return {
       ...summary,
-      firstKeptEntryId,
+      firstKeptEventId,
       tokensBefore,
-      estimatedTokensAfter: estimateContextTokens(messages).tokens,
+      estimatedTokensAfter: estimateContextTokens(requestMessages).tokens,
     };
   }
 

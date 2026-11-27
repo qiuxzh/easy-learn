@@ -5,7 +5,7 @@ import { getMainWindow } from '@main/window';
 /** 事件类型到 IPC 通道的映射，只出现在这一层。 */
 function toChannel(event: UiEvent): string {
   switch (event.type) {
-    case 'chat-event':
+    case 'chat-feed':
       return IpcChannel.Chat_Event;
     case 'task-event':
       return IpcChannel.Task_Event;
@@ -17,7 +17,7 @@ function toChannel(event: UiEvent): string {
 /** 事件负载，类型由上面的通道映射决定。 */
 function toPayload(event: UiEvent): unknown {
   switch (event.type) {
-    case 'chat-event':
+    case 'chat-feed':
       return event.payload;
     case 'task-event':
       return event.event;

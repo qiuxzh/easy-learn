@@ -1,16 +1,12 @@
-import type {
-  AgentMessage,
-  ImageContent,
-  Message,
-  SessionEntry,
-  TextContent,
-  Usage,
-} from '@shared/types/chat';
+import type { AgentMessage, ImageContent, Message, TextContent, Usage } from '@shared/types/chat';
+import type { SessionLogEntry } from '@shared/types/chat/session';
+
+export type { CompactionResult } from '@shared/types/chat/session';
 import type { StreamFn } from '@main/agent/model/stream-fn';
 import type { Model } from '@main/agent/model/types';
 import {
   getLatestCompaction,
-  sessionEntryToContextMessages,
+  sessionLogEntryToContextMessages,
 } from '@main/agent/common-agent/session-manager';
 
 /**
@@ -19,7 +15,7 @@ import {
  *
  * 术语：
  * - 摘要窗口：被摘要顶替的那段 entry，起点是上一次压缩的保留区起点（没有则是日志开头）。
- * - 保留区：压缩后仍原样进入上下文的那段 entry，起点即 firstKeptEntryId。
+ * - 保留区：压缩后仍原样进入上下文的那段 entry，起点即 firstKeptEventId。
  */
 
 /** 一张图折算的字符数。图片数据不进上下文，发往模型前才按路径读成 base64。 */
@@ -77,22 +73,9 @@ export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
   keepRecentTokens: 20000,
 };
 
-/** 一次压缩的结果，随 compaction_end 事件发给界面，并写入 CompactionEntry。 */
-export interface CompactionResult {
-  summary: string;
-  /** 保留区第一条 entry 的 id。 */
-  firstKeptEntryId: string;
-  /** 压缩前的上下文 token 估算。 */
-  tokensBefore: number;
-  /** 压缩后的上下文 token 估算（摘要 + 保留区）。 */
-  estimatedTokensAfter: number;
-  /** 生成摘要那次 LLM 调用的用量。 */
-  usage?: Usage;
-}
-
 /** prepareCompaction 的产物：交给摘要的消息窗口，以及保留区起点。 */
 export interface CompactionPreparation {
-  firstKeptEntryId: string;
+  firstKeptEventId: string;
   /** 需要被摘要顶替的消息。 */
   messagesToSummarize: AgentMessage[];
   /** 上一次压缩的摘要，用于在其基础上续写，避免每轮压缩丢掉更早的信息。 */
@@ -135,7 +118,7 @@ export interface CompactionSummary {
  */
 export interface CutPointResult {
   /** 保留区第一条 entry 的下标。 */
-  firstKeptEntryIndex: number;
+  firstKeptEventIndex: number;
 }
 
 /** 估算一组消息占用的 token 数。 */
@@ -245,8 +228,8 @@ export function shouldCompact(
 }
 
 /** entry 是否开启了一个 turn：产出消息且第一条是 user。 */
-function isTurnStartEntry(entry: SessionEntry): boolean {
-  const messages = sessionEntryToContextMessages(entry);
+function isTurnStartEntry(entry: SessionLogEntry): boolean {
+  const messages = sessionLogEntryToContextMessages(entry);
   return messages.length > 0 && messages[0].role === 'user';
 }
 
@@ -255,13 +238,13 @@ function isTurnStartEntry(entry: SessionEntry): boolean {
  * toolResult 不能当起点：它的 toolCall 会被留在摘要窗口里，模型会看到凭空的工具结果。
  */
 function findValidCutPoints(
-  entries: SessionEntry[],
+  entries: SessionLogEntry[],
   startIndex: number,
   endIndex: number
 ): number[] {
   const points: number[] = [];
   for (let i = startIndex; i < endIndex; i++) {
-    const messages = sessionEntryToContextMessages(entries[i]);
+    const messages = sessionLogEntryToContextMessages(entries[i]);
     if (messages.length === 0) continue;
     if (messages.every(message => message.role !== 'toolResult')) {
       points.push(i);
@@ -271,7 +254,7 @@ function findValidCutPoints(
 }
 
 /** 从 cutIndex 往回找最近的一个 turn 起点；找不到就原地不动。 */
-function snapToTurnStart(entries: SessionEntry[], cutIndex: number, startIndex: number): number {
+function snapToTurnStart(entries: SessionLogEntry[], cutIndex: number, startIndex: number): number {
   for (let i = cutIndex; i >= startIndex; i--) {
     if (isTurnStartEntry(entries[i])) return i;
   }
@@ -283,7 +266,7 @@ function snapToTurnStart(entries: SessionEntry[], cutIndex: number, startIndex: 
  * 切点必须落在合法位置，且回退到 turn 起点，保证保留区是完整的 turn。
  */
 export function findCutPoint(
-  entries: SessionEntry[],
+  entries: SessionLogEntry[],
   startIndex: number,
   endIndex: number,
   keepRecentTokens: number
@@ -292,7 +275,7 @@ export function findCutPoint(
   const cutPoints = findValidCutPoints(entries, startIndex, endIndex);
 
   if (cutPoints.length === 0) {
-    return { firstKeptEntryIndex: startIndex };
+    return { firstKeptEventIndex: startIndex };
   }
 
   // 默认保留全部（退化为"只把第一段切给摘要"）
@@ -300,7 +283,7 @@ export function findCutPoint(
   let accumulatedTokens = 0;
 
   for (let i = endIndex - 1; i >= startIndex; i--) {
-    const entryTokens = sessionEntryToContextMessages(entries[i]).reduce(
+    const entryTokens = sessionLogEntryToContextMessages(entries[i]).reduce(
       (sum, message) => sum + estimateTokens(message),
       0
     );
@@ -315,7 +298,7 @@ export function findCutPoint(
     }
   }
 
-  return { firstKeptEntryIndex: snapToTurnStart(entries, cutIndex, startIndex) };
+  return { firstKeptEventIndex: snapToTurnStart(entries, cutIndex, startIndex) };
 }
 
 /**
@@ -323,12 +306,12 @@ export function findCutPoint(
  * 返回 undefined 表示当前没有可压缩的内容（日志为空、末尾已是压缩标记、或窗口内没有可摘要的消息）。
  */
 export function prepareCompaction(
-  pathEntries: SessionEntry[],
+  pathEntries: SessionLogEntry[],
   settings: CompactionSettings
 ): CompactionPreparation | undefined {
   if (pathEntries.length === 0) return undefined;
   // 幂等：末尾已经是压缩标记，说明没有新消息需要压缩
-  if (pathEntries[pathEntries.length - 1].type === 'compaction') return undefined;
+  if (pathEntries[pathEntries.length - 1].kind === 'compaction') return undefined;
 
   // 上一次压缩决定了摘要窗口的左边界：它已经顶替掉的部分不必再摘要
   const prevCompaction = getLatestCompaction(pathEntries);
@@ -337,7 +320,7 @@ export function prepareCompaction(
   if (prevCompaction) {
     previousSummary = prevCompaction.summary;
     const firstKeptIndex = pathEntries.findIndex(
-      entry => entry.id === prevCompaction.firstKeptEntryId
+      entry => entry.id === prevCompaction.firstKeptEventId
     );
     // 找不到起点说明日志不完整，宁可不动
     boundaryStart = firstKeptIndex >= 0 ? firstKeptIndex : pathEntries.length;
@@ -349,15 +332,15 @@ export function prepareCompaction(
     pathEntries.length,
     settings.keepRecentTokens
   );
-  const firstKeptEntry = pathEntries[cutPoint.firstKeptEntryIndex];
-  if (!firstKeptEntry) return undefined;
+  const firstKeptEvent = pathEntries[cutPoint.firstKeptEventIndex];
+  if (!firstKeptEvent) return undefined;
 
   const messagesToSummarize = pathEntries
-    .slice(boundaryStart, cutPoint.firstKeptEntryIndex)
-    .flatMap(sessionEntryToContextMessages);
+    .slice(boundaryStart, cutPoint.firstKeptEventIndex)
+    .flatMap(sessionLogEntryToContextMessages);
   if (messagesToSummarize.length === 0) return undefined;
 
-  return { firstKeptEntryId: firstKeptEntry.id, messagesToSummarize, previousSummary };
+  return { firstKeptEventId: firstKeptEvent.id, messagesToSummarize, previousSummary };
 }
 
 /**

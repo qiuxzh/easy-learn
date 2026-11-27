@@ -1,5 +1,5 @@
 import { IpcChannel } from '@shared/ipc-channels';
-import type { AttachmentStoreRequest } from '@shared/types/chat';
+import type { AttachmentStoreRequest } from '@shared/api/attachment-api';
 import type { AttachmentService } from '@main/service/attachment-service';
 import { pickImages } from './dialogs';
 import { registerDirectHandler } from './register-handler';

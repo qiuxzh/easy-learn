@@ -21,7 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import type { SessionSummary } from '@shared/types/chat';
+import type { SessionSummary } from '@shared/api/chat-api';
 import { formatTime } from '@shared/utils/time-util';
 
 /**

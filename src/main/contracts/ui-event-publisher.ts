@@ -1,4 +1,4 @@
-import type { ChatEventPayload } from '@shared/types/chat';
+import type { ChatFeedPayload } from '@shared/api/chat-api';
 import type { ConfigSnapshot } from '@shared/config';
 import type { TaskEventPayload } from '@shared/types/task';
 
@@ -9,7 +9,7 @@ import type { TaskEventPayload } from '@shared/types/task';
  * 由 infra 的实现决定发到哪个 IPC 通道。
  */
 export type UiEvent =
-  | { type: 'chat-event'; payload: ChatEventPayload }
+  | { type: 'chat-feed'; payload: ChatFeedPayload }
   | { type: 'task-event'; event: TaskEventPayload }
   | { type: 'config-changed'; snapshot: ConfigSnapshot };
 

@@ -15,7 +15,6 @@ import {
   BeforeToolCallContext,
   BeforeToolCallResult,
   PrepareNextTurnContext,
-  QueueMode,
   ShouldStopAfterTurnContext,
 } from './types';
 import type { StreamFn } from '../model/stream-fn';
@@ -172,50 +171,11 @@ function createMutableAgentState(
   };
 }
 
-// 存储待处理的消息队列
-class PendingMessageQueue {
-  private messages: AgentMessage[] = [];
-  public mode: QueueMode;
-
-  constructor(mode: QueueMode) {
-    this.mode = mode;
-  }
-
-  enqueue(message: AgentMessage): void {
-    this.messages.push(message);
-  }
-
-  hasItems(): boolean {
-    return this.messages.length > 0;
-  }
-
-  drain(): AgentMessage[] {
-    if (this.mode === 'all') {
-      const drained = this.messages.slice();
-      this.messages = [];
-      return drained;
-    }
-
-    const first = this.messages[0];
-    if (!first) {
-      return [];
-    }
-    this.messages = this.messages.slice(1);
-    return [first];
-  }
-
-  clear(): void {
-    this.messages = [];
-  }
-}
-
 /**  创建agent的配置 {@link Agent} */
 export interface AgentOptions {
   initialState?: Partial<
     Omit<AgentState, 'pendingToolCalls' | 'isStreaming' | 'streamingMessage' | 'errorMessage'>
   >;
-  steeringMode?: QueueMode;
-  followUpMode?: QueueMode;
 
   // toolCall 前的钩子
   beforeToolCall?: (
@@ -232,14 +192,6 @@ export interface AgentOptions {
     signal?: AbortSignal
   ) => boolean | Promise<boolean>;
 
-  /** 刷新上下文的函数
-   * AgentLoopTurnUpdate包含可能会更新的东西
-   */
-  prepareNextTurnWithContext?: (
-    context: PrepareNextTurnContext,
-    signal?: AbortSignal
-  ) => Promise<AgentLoopTurnUpdate | undefined> | AgentLoopTurnUpdate | undefined;
-
   convertToLlm?: (messages: AgentMessage[]) => Message[] | Promise<Message[]>;
   toolExecution?: ToolExecutionMode;
   streamFn: StreamFn;
@@ -251,8 +203,6 @@ export class Agent {
     // 给 listeners 加 AbortSignal，是为了在终止时让监听器也感知到被中止了，以方便让监听器提前停止防止不必要工作
     (event: AgentEvent, signal: AbortSignal) => Promise<void> | void
   >();
-  private readonly steeringQueue: PendingMessageQueue;
-  private readonly followUpQueue: PendingMessageQueue;
   // run 期间有值
   private activeRun?: ActiveRun;
   public toolExecution: ToolExecutionMode;
@@ -285,11 +235,9 @@ export class Agent {
     // 保证入参非空
     const runtimeOptions: Partial<AgentOptions> = options ?? {};
     this._state = createMutableAgentState(runtimeOptions.initialState);
-    this.followUpQueue = new PendingMessageQueue('one-at-a-time');
-    this.steeringQueue = new PendingMessageQueue('one-at-a-time');
     this.toolExecution = runtimeOptions.toolExecution ?? 'parallel';
     this.streamFunction = options.streamFn ?? getDefaultStreamFn();
-    this.convertToLlm = options.convertToLlm ?? ((messages: AgentMessage[]) => messages);
+    this.convertToLlm = options.convertToLlm ?? defaultConvertToLlm;
     // hooks
     this.shouldStopAfterTurn = runtimeOptions.shouldStopAfterTurn;
     this.beforeToolCall = runtimeOptions.beforeToolCall;
@@ -326,30 +274,28 @@ export class Agent {
   }
 
   /**
+   * 设置后续 run 使用的模型。
+   * 与思考级别同理：只改状态，变更记录由会话层负责。
+   */
+  setModel(model: Model<any>): void {
+    this._state.model = model;
+  }
+
+  /**
+   * 整体替换对话记录。
+   * 压缩后日志只保留切点之后的消息，内核状态必须同步，否则下一次请求会带旧历史。
+   */
+  replaceMessages(messages: AgentMessage[]): void {
+    this._state.messages = messages;
+  }
+
+  /**
    * 设置系统提示，自下一次 run 起生效。
    * 与思考级别同理：run 开始时读取一次（见 createContextSnapshot），运行中修改只影响下一次运行。
    * 系统提示不进会话日志，由调用方在每次运行前按运行上下文重新生成。
    */
   setSystemPrompt(systemPrompt: string): void {
     this._state.systemPrompt = systemPrompt;
-  }
-
-  /** Controls how queued steering messages are drained. */
-  set steeringMode(mode: QueueMode) {
-    this.steeringQueue.mode = mode;
-  }
-
-  get steeringMode(): QueueMode {
-    return this.steeringQueue.mode;
-  }
-
-  /** Controls how queued follow-up messages are drained. */
-  set followUpMode(mode: QueueMode) {
-    this.followUpQueue.mode = mode;
-  }
-
-  get followUpMode(): QueueMode {
-    return this.followUpQueue.mode;
   }
 
   /** Active abort signal for the current run, if any. */
@@ -362,45 +308,11 @@ export class Agent {
     this.activeRun?.abortController.abort();
   }
 
-  /** Queue a message to be injected after the current assistant turn finishes. */
-  steer(message: AgentMessage): void {
-    this.steeringQueue.enqueue(message);
-  }
-
-  /** Queue a message to run only after the agent would otherwise stop. */
-  followUp(message: AgentMessage): void {
-    this.followUpQueue.enqueue(message);
-  }
-
-  /** Remove all queued steering messages. */
-  clearSteeringQueue(): void {
-    this.steeringQueue.clear();
-  }
-
-  /** Remove all queued follow-up messages. */
-  clearFollowUpQueue(): void {
-    this.followUpQueue.clear();
-  }
-
-  /** Remove all queued steering and follow-up messages. */
-  clearAllQueues(): void {
-    this.clearSteeringQueue();
-    this.clearFollowUpQueue();
-  }
-
-  /** Returns true when either queue still contains pending messages. */
-  hasQueuedMessages(): boolean {
-    return this.steeringQueue.hasItems() || this.followUpQueue.hasItems();
-  }
-
-  // 后续可以添加更多和steer和followUp相关的函数，例如删除特定一条消息
-
-  /** 重置Agent的状态，包括清除队列和重置状态 */
+  /** 重置Agent的状态 */
   reset(): void {
     if (this.activeRun) {
       throw new Error('Agent is already processing. Wait for completion before resetting.');
     }
-    this.clearAllQueues();
     this._state.messages = [];
     this._state.tools = [];
   }
@@ -414,9 +326,7 @@ export class Agent {
     images?: ImageContent[]
   ): Promise<void> {
     if (this.activeRun) {
-      throw new Error(
-        'Agent is already processing a prompt. Use steer() or followUp() to queue messages, or wait for completion.'
-      );
+      throw new Error('Agent is already processing a prompt. Wait for completion.');
     }
     const messages = normalizePromptInput(input, images);
     await this.runPromptMessages(messages);
@@ -528,8 +438,6 @@ export class Agent {
       beforeToolCall: this.beforeToolCall,
       convertToLlm: this.convertToLlm ?? defaultConvertToLlm,
       transformContext: this.transformContext,
-      getFollowUpMessages: async () => this.followUpQueue.drain(),
-      getSteeringMessages: async () => this.steeringQueue.drain(),
       prepareNextTurn: async (context: PrepareNextTurnContext) =>
         this.prepareNextTurn?.(context, this.signal),
       shouldStopAfterTurn: this.shouldStopAfterTurn,

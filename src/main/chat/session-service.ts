@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import type { ThinkingLevel } from '@shared/types/chat';
+import type { ChatFeedEvent } from '@shared/types/chat/session';
 import type {
-  AgentSessionEvent,
-  ChatEventPayload,
+  ChatFeedPayload,
   DeleteSessionRequest,
   ForkSessionRequest,
   ForkSessionResult,
@@ -12,8 +13,7 @@ import type {
   StreamAbortRequest,
   StreamSendRequest,
   StreamSendResponse,
-  ThinkingLevel,
-} from '@shared/types/chat';
+} from '@shared/api/chat-api';
 import { DomainError } from '@main/domain-error';
 import type { UiEventPublisher } from '@main/contracts/ui-event-publisher';
 import type { ModelConfig } from '@main/contracts/model-config';
@@ -21,7 +21,7 @@ import type { AttachmentService } from '@main/service/attachment-service';
 import { AgentSession } from '@main/agent/common-agent/agent-session';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
 import { createAgentSession } from '@main/agent/common-agent/create-agent-session';
-import type { SessionLog } from '@main/agent/common-agent/session-manager';
+import type { SessionStore } from '@main/agent/common-agent/session-manager';
 import { ModelRuntime } from '@main/agent/model/model-runtime';
 import { buildChatSystemPrompt } from './system-prompts';
 import type { SessionEntity } from '@main/contracts/session';
@@ -40,7 +40,7 @@ export interface SessionServiceDeps {
   /** 会话行仓储，用于列表、标题与存在性检查。 */
   sessionRepo: SessionRepo;
   /** 会话日志：分支读取、追加与回收。仓储已在装配时绑定，调用只传 sessionId。 */
-  log: SessionLog;
+  store: SessionStore;
   /** 附件服务：删除分支回收的附件、按 id 读图片字节。 */
   attachmentService: AttachmentService;
   /** 模型配置来源。 */
@@ -63,7 +63,7 @@ export class SessionService {
   private readonly sessions = new Map<string, AgentSession>();
 
   private readonly sessionRepo: SessionRepo;
-  private readonly log: SessionLog;
+  private readonly store: SessionStore;
   private readonly attachmentService: AttachmentService;
   private readonly modelConfig: ModelConfig;
   private readonly events: UiEventPublisher;
@@ -77,7 +77,7 @@ export class SessionService {
 
   constructor(deps: SessionServiceDeps) {
     this.sessionRepo = deps.sessionRepo;
-    this.log = deps.log;
+    this.store = deps.store;
     this.attachmentService = deps.attachmentService;
     this.modelConfig = deps.modelConfig;
     this.events = deps.events;
@@ -117,9 +117,13 @@ export class SessionService {
     if (!row) throw new DomainError('会话不存在');
 
     const runtime = this.sessions.get(request.sessionId);
+    // 上下文注入只给模型看，不进渲染层
+    const entries = this.store
+      .load(request.sessionId)
+      .entries.filter(entry => !(entry.kind === 'message' && entry.source?.kind === 'context'));
     return {
       summary: this.toSummary(row),
-      entries: this.log.load(request.sessionId).entries,
+      entries,
       run: {
         isRunning: runtime?.isStreaming ?? false,
         streamingMessage: runtime?.agent.state.streamingMessage,
@@ -147,7 +151,7 @@ export class SessionService {
       await runtime.dispose();
       this.sessions.delete(request.sessionId);
     }
-    const { attachmentIds } = this.log.drop(request.sessionId);
+    const { attachmentIds } = this.store.drop(request.sessionId);
     if (attachmentIds.length > 0) {
       await this.attachmentService.deleteAttachments(attachmentIds);
     }
@@ -164,7 +168,7 @@ export class SessionService {
     const source = this.sessionRepo.findById(request.sessionId);
     if (!source) throw new DomainError('父会话不存在');
 
-    const { entries } = this.log.load(request.sessionId);
+    const { entries } = this.store.load(request.sessionId);
     if (!entries.some(entry => entry.id === request.entryId)) {
       throw new DomainError('找不到这条消息，请刷新会话后重试');
     }
@@ -175,7 +179,7 @@ export class SessionService {
     this.sessionRepo.create({
       id: sessionId,
       title,
-      tipEntryId: request.entryId,
+      tipEventId: request.entryId,
       now: this.now(),
     });
 
@@ -192,7 +196,7 @@ export class SessionService {
    */
   async streamSend(request: StreamSendRequest): Promise<StreamSendResponse> {
     const thinkingLevel: ThinkingLevel = request.thinkingLevel ?? 'medium';
-    // 首次组装会往会话日志写模型记录，会话行必须先存在
+    // 首次组装要移动会话的 tip，会话行必须先存在
     this.ensureSessionRow(
       request.sessionId,
       request.text,
@@ -210,11 +214,12 @@ export class SessionService {
     session.setSystemPrompt(await buildChatSystemPrompt(this.definition.tools ?? []));
 
     // prompt() 直到运行结束才 resolve，因此不 await：请求需要立即返回。
-    // 启动失败时补一个 agent_end，让前端从等待态里退出。
-    session.prompt(request.text, { images: request.images, resourceIds: request.resourceIds }).catch((error: unknown) => {
-      console.error('[SessionService] 运行启动失败:', error);
-      this.emitEvent(request.sessionId, { type: 'agent_end', messages: [] });
-    });
+    // prompt() 内部负责在失败/中断时补发 run_end，这里只记录异常。
+    session
+      .prompt(request.text, { images: request.images, resourceIds: request.resourceIds })
+      .catch((error: unknown) => {
+        console.error('[SessionService] 运行失败:', error);
+      });
 
     return { sessionId: request.sessionId };
   }
@@ -246,9 +251,9 @@ export class SessionService {
    * 把会话事件推送给渲染层。
    * 所有会话的事件都会推送，后端不感知前端当前打开了哪个会话。
    */
-  private emitEvent(sessionId: string, event: AgentSessionEvent): void {
-    const payload: ChatEventPayload = { sessionId, event };
-    this.events.publish({ type: 'chat-event', payload });
+  private emitEvent(sessionId: string, feed: ChatFeedEvent): void {
+    const payload: ChatFeedPayload = { sessionId, feed };
+    this.events.publish({ type: 'chat-feed', payload });
   }
 
   /**
@@ -276,7 +281,7 @@ export class SessionService {
         definition: this.definition,
         modelRuntime: this.modelRuntime,
         thinkingLevel,
-        sessionManager: this.log.open(sessionId),
+        sessionManager: this.store.open(sessionId),
         readAttachment: id => this.attachmentService.readImageBase64(id),
       });
       session.subscribe(event => this.emitEvent(sessionId, event));

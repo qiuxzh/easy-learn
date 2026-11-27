@@ -24,7 +24,7 @@ export interface CreateAgentSessionOptions {
   modelRuntime: ModelRuntime;
   /** 指定模型；省略时按"日志记录 → 配置默认"取。 */
   model?: Model<any>;
-  /** 指定思考级别；省略时交给内核的默认值。思考级别不落日志，重开会话时由调用方重新指定。 */
+  /** 指定思考级别；省略时交给内核的默认值，不从日志回放。 */
   thinkingLevel?: ThinkingLevel;
   /** 覆盖流式实现，仅供测试使用。 */
   streamFn?: StreamFn;
@@ -38,22 +38,22 @@ export interface CreateAgentSessionOptions {
  */
 export function createAgentSession(options: CreateAgentSessionOptions): AgentSession {
   const { definition, modelRuntime, sessionManager } = options;
-  // NewSession = 会话还没有指向任何 entry（tip 为空）。比直接对比获取entry的方式轻量
-  const isNewSession = sessionManager.tipEntryId === null;
-  const context = sessionManager.buildContext();
+  // 投影不含压缩摘要；摘要由 AgentSession 在请求期注入
+  const projection = sessionManager.buildProjection();
 
-  // 模型优先级：显式指定 → 日志中最近使用的模型 → 配置默认模型
+  // 模型优先级：显式指定 → 日志中最近变更 → 配置默认模型
   const model =
     options.model ??
-    (context.model
-      ? modelRuntime.getModel(context.model.provider, context.model.modelId)
+    (projection.model
+      ? modelRuntime.getModel(projection.model.provider, projection.model.modelId)
       : undefined) ??
     modelRuntime.getDefaultModel();
 
+  // 思考级别不从日志回放，只接受调用方显式指定；省略时用内核默认值
   const thinkingLevel = options.thinkingLevel;
 
   const initialState: AgentInitialState = {
-    messages: context.messages,
+    messages: projection.messages,
     systemPrompt: definition.systemPrompt,
     tools: definition.tools ?? [],
   };
@@ -73,11 +73,6 @@ export function createAgentSession(options: CreateAgentSessionOptions): AgentSes
       readAttachment: options.readAttachment,
     }),
   });
-
-  // 新会话记下所用模型，重建时即可按日志回放会话的运行期设置。
-  if (isNewSession && model) {
-    sessionManager.appendModelChange(model.provider, model.id);
-  }
 
   return new AgentSession({ agent, sessionManager });
 }
