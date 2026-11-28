@@ -1,8 +1,8 @@
 import type {
   AgentMessage,
-  AssistantMessageEvent,
   ProviderId,
   ThinkingLevel,
+  ToolCall,
   ToolResultMessage,
   Usage,
 } from '@shared/types/chat';
@@ -106,6 +106,22 @@ export type SessionLogEntry =
   | SessionLogRunEnd;
 
 /**
+ * 推给渲染层的助手流增量。
+ *
+ * 内核的 `AssistantMessageEvent` 每个 delta 都带一份完整的 `partial` 消息；
+ * 流式时每秒上百条，整条消息会跟着重复传输和深拷贝。渲染层只消费增量本身，
+ * 所以这里只保留界面需要的字段。
+ */
+export type ChatAssistantMessageEvent =
+  | { type: 'text_start'; contentIndex: number }
+  | { type: 'text_delta'; contentIndex: number; delta: string }
+  | { type: 'text_end'; contentIndex: number; content: string }
+  | { type: 'thinking_start'; contentIndex: number }
+  | { type: 'thinking_delta'; contentIndex: number; delta: string }
+  | { type: 'thinking_end'; contentIndex: number; content: string }
+  | { type: 'toolcall_end'; contentIndex: number; toolCall: ToolCall };
+
+/**
  * 只影响当前界面的瞬时事件：不落库，重开历史时不会重放。
  *
  * 与内核 `AgentEvent` 的区别：多了会话层生成的 `runId` 和消息 id，
@@ -125,7 +141,7 @@ export type ChatTransientEvent =
   | {
       type: 'message_update';
       messageId: string;
-      assistantMessageEvent: AssistantMessageEvent;
+      assistantMessageEvent: ChatAssistantMessageEvent;
     }
   | { type: 'tool_start'; toolCallId: string; toolName: string; args: unknown }
   | {

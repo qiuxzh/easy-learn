@@ -21,7 +21,7 @@ import {
   isFlashcardWriteTool,
   parseFlashcardChange,
 } from '@/components/chat/tools/FlashcardChangeView';
-import type { AppUIMessage } from '@/types/message';
+import type { UIMessageToolResult } from '@/types/chat-view';
 import type { FlashcardChangeDetail } from '@shared/types/flashcards';
 
 /**
@@ -39,17 +39,15 @@ const ACTION_CHIP_CLASS: Record<FlashcardChangeDetail['action'], string> = {
 /** 收起状态下最多直接列出的条目数；多出来的折进底部“显示全部”。 */
 const COLLAPSED_VISIBLE_COUNT = 10;
 
-/** 从 trace 内的助手消息里收集本轮成功的闪卡写入操作，按发生顺序排列。 */
-export function collectFlashcardChanges(messages: AppUIMessage[]): FlashcardChangeDetail[] {
+/** 从 trace 内的工具结果里收集本轮成功的闪卡写入操作，按发生顺序排列。 */
+export function collectFlashcardChanges(results: UIMessageToolResult[]): FlashcardChangeDetail[] {
   const changes: FlashcardChangeDetail[] = [];
-  for (const message of messages) {
-    for (const part of message.parts) {
-      // 只统计成功的结果：失败的工具调用没有详情，也不该出现在改动清单里
-      if (part.type !== 'tool-result' || !part.success) continue;
-      if (!isFlashcardWriteTool(part.toolName)) continue;
-      const change = parseFlashcardChange(part.details);
-      if (change) changes.push(change);
-    }
+  for (const result of results) {
+    // 只统计成功的结果：失败的工具调用没有详情，也不该出现在改动清单里
+    if (!result.success) continue;
+    if (!isFlashcardWriteTool(result.toolName)) continue;
+    const change = parseFlashcardChange(result.details);
+    if (change) changes.push(change);
   }
   return changes;
 }
@@ -150,8 +148,8 @@ function FlashcardChangeItem({
  * 明细一律默认折叠：只给一行汇总，用户点开哪条才看哪条的内容；
  * 条目超过 COLLAPSED_VISIBLE_COUNT 时先只列前几条，其余折进底部的“显示全部”。
  */
-export function FlashcardChangesBlock({ messages }: { messages: AppUIMessage[] }) {
-  const changes = useMemo(() => collectFlashcardChanges(messages), [messages]);
+export function FlashcardChangesBlock({ results }: { results: UIMessageToolResult[] }) {
+  const changes = useMemo(() => collectFlashcardChanges(results), [results]);
   /** 用户手动展开的条目；初始为空集，也就是全部折叠。 */
   const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
   /** 是否放开被折叠的其余条目。 */

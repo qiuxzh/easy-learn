@@ -1,5 +1,6 @@
 import type { AgentEvent, AgentMessage, ImageContent, ThinkingLevel } from '@shared/types/chat';
 import type {
+  ChatAssistantMessageEvent,
   ChatFeedEvent,
   ChatTransientEvent,
   SessionLogEntry,
@@ -19,6 +20,35 @@ import {
   shouldCompact,
 } from '@main/agent/common-agent/compaction/compaction';
 import { Model } from '@main/agent/model/types';
+
+/**
+ * 把内核的助手流事件裁成界面真正消费的字段。
+ *
+ * 内核事件每个 delta 都带完整 partial 消息；原样转给渲染层会让每秒上百个 token
+ * 重复序列化、深拷贝整段回答。这里只保留内容增量、索引和工具调用。
+ */
+function toUiAssistantEvent(
+  event: Extract<AgentEvent, { type: 'message_update' }>['assistantMessageEvent']
+): ChatAssistantMessageEvent | undefined {
+  switch (event.type) {
+    case 'text_start':
+      return { type: 'text_start', contentIndex: event.contentIndex };
+    case 'text_delta':
+      return { type: 'text_delta', contentIndex: event.contentIndex, delta: event.delta };
+    case 'text_end':
+      return { type: 'text_end', contentIndex: event.contentIndex, content: event.content };
+    case 'thinking_start':
+      return { type: 'thinking_start', contentIndex: event.contentIndex };
+    case 'thinking_delta':
+      return { type: 'thinking_delta', contentIndex: event.contentIndex, delta: event.delta };
+    case 'thinking_end':
+      return { type: 'thinking_end', contentIndex: event.contentIndex, content: event.content };
+    case 'toolcall_end':
+      return { type: 'toolcall_end', contentIndex: event.contentIndex, toolCall: event.toolCall };
+    default:
+      return undefined;
+  }
+}
 
 /** 构造 AgentSession 所需的依赖与会话级配置。 */
 interface AgentSessionOptions {
@@ -149,10 +179,12 @@ export class AgentSession {
     if (event.type === 'message_update') {
       // 助手消息的流式增量，不落库
       if (event.message.role !== 'assistant' || !this._streamingMessageId) return;
+      const assistantMessageEvent = toUiAssistantEvent(event.assistantMessageEvent);
+      if (!assistantMessageEvent) return;
       await this._emitTransient({
         type: 'message_update',
         messageId: this._streamingMessageId,
-        assistantMessageEvent: event.assistantMessageEvent,
+        assistantMessageEvent,
       });
       return;
     }

@@ -1,7 +1,7 @@
 // 复制含公式的选区时把 KaTeX 还原成 $...$ / $$...$$ 文本；KaTeX 运行时与样式改为按需加载
 import 'katex/dist/contrib/copy-tex';
 
-import { useEffect } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, type Components, type MathPlugin, type PluginConfig } from 'streamdown';
 import remarkMath from 'remark-math';
 import { MermaidBlock } from '@/components/chat/markdown/MermaidBlock';
@@ -68,6 +68,41 @@ const plugins: PluginConfig = {
     { language: 'markmap', component: MarkmapBlock },
   ],
 };
+
+/** 流式 Markdown 的刷新间隔。每次刷新都会让 Streamdown 重新切块，不能按 token 频率跑。 */
+const STREAMING_RENDER_INTERVAL_MS = 80;
+
+/**
+ * 流式阶段把内容更新压到固定频率。
+ *
+ * Streamdown 每次收到新 children 都会对整段文本重新做 remend / Markdown 切块；
+ * token 每秒上百个时，按 token 渲染会把主线程占满，IPC 队列越积越多，表现出来就是
+ * 前端“一秒几个字”。这里只降低 Markdown 的刷新频率，状态本身仍然按合批后的频率更新。
+ *
+ * @param content 最新完整文本
+ * @param streaming 是否处于流式阶段；结束后立即使用最新文本，避免尾部内容延迟
+ * @returns 实际交给 Streamdown 的文本
+ */
+function useThrottledContent(content: string, streaming: boolean): string {
+  const latestRef = useRef(content);
+  const [throttled, setThrottled] = useState(content);
+
+  useEffect(() => {
+    latestRef.current = content;
+  }, [content]);
+
+  useEffect(() => {
+    if (!streaming) return;
+
+    const timer = window.setInterval(() => {
+      setThrottled(prev => (prev === latestRef.current ? prev : latestRef.current));
+    }, STREAMING_RENDER_INTERVAL_MS);
+
+    return () => window.clearInterval(timer);
+  }, [streaming]);
+
+  return streaming ? throttled : content;
+}
 
 const isMathPlaceholder = (className: unknown): boolean =>
   typeof className === 'string' && className.split(/\s+/).includes(MATH_PLACEHOLDER_CLASS);
@@ -191,6 +226,13 @@ export function Markdown({ content, className, isStreaming, raw }: MarkdownProps
     scheduleKatexPrefetch();
   }, []);
 
+  const streaming = isStreaming === true;
+  const visibleContent = useThrottledContent(content, streaming);
+  const safeContent = useMemo(
+    () => normalizeCodeFenceLanguages(fixNumberedListBreaks(visibleContent)),
+    [visibleContent]
+  );
+
   if (raw) {
     return (
       <pre
@@ -203,8 +245,6 @@ export function Markdown({ content, className, isStreaming, raw }: MarkdownProps
       </pre>
     );
   }
-
-  const safeContent = normalizeCodeFenceLanguages(fixNumberedListBreaks(content));
 
   return (
     <div

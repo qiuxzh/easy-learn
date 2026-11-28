@@ -2,13 +2,13 @@
 
 import { memo, useCallback, useState } from 'react';
 import { cn } from '@/lib/utils';
-import type { AppUIMessage } from '@/types/message';
-import { isImagePart, isTextPart } from '@/utils/message-util';
+import type { UIMessageUser } from '@/types/chat-view';
+import { getTextOfParts, isImagePart } from '@/utils/chat-view-util';
 import { toAttachmentUrl } from '@/utils/image-util';
 import { ImagePreviewDialog } from './ImagePreview';
 
 export type UserMessageProps = {
-  message: AppUIMessage;
+  message: UIMessageUser;
   className?: string;
   /** 是否允许点击图片全屏预览 */
   enableImagePreview?: boolean;
@@ -23,11 +23,8 @@ export const UserMessage = memo(function UserMessage({
   /** 正在预览的图片地址 */
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
 
-  const text = (message.parts ?? [])
-    .filter(isTextPart)
-    .map(p => p.text)
-    .join('');
-  const images = (message.parts ?? []).filter(isImagePart);
+  const text = getTextOfParts(message.parts);
+  const images = message.parts.filter(isImagePart);
 
   const handlePreview = useCallback(
     (attachmentId: string) => {

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ImageContent, ThinkingLevel } from '@shared/types/chat';
-import type { AppUIMessage } from '@/types/message';
+import type { ChatTrace, UIMessage } from '@/types/chat-view';
 import type { ChatStatus } from '@/components/chat/message/utils';
 import { useSessionStore } from '@/stores/session-store';
 import { abortChatStream, sendChatMessage } from '@/stores/chat-requests';
 import { notifySessionsChanged } from '@/hooks/use-sessions';
 
 /** 稳定的空数组引用，避免 zustand selector 每次返回新数组导致无限渲染 */
-const EMPTY_MESSAGES: AppUIMessage[] = [];
+const EMPTY_TRACES: ChatTrace[] = [];
+const EMPTY_PREAMBLE: UIMessage[] = [];
 
 /** 会话已被另一个对话界面占用时抛出：同一会话同一时刻只允许一处打开 */
 export class SessionOccupiedError extends Error {
@@ -41,9 +42,11 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
     activeRef.current = activeSessionId;
   }, [activeSessionId]);
 
-  // 从 store 派生：messages / isStreaming
-  const messages = useSessionStore(s => s.sessionsMap[activeSessionId]?.messages ?? EMPTY_MESSAGES);
-  const isStreaming = useSessionStore(s => s.sessionsMap[activeSessionId]?.isStreaming ?? false);
+  // 从 store 派生：聊天视图 / 分支状态
+  const view = useSessionStore(s => s.sessionsMap[activeSessionId]?.view);
+  const traces = view?.traces ?? EMPTY_TRACES;
+  const preamble = view?.preamble ?? EMPTY_PREAMBLE;
+  const isStreaming = view?.runtime.isStreaming ?? false;
 
   /** 卸载清理要能判断该释放还是销毁，而 effect 闭包里读不到最新 props，这里用 effect 同步 */
   const ephemeralRef = useRef(ephemeral);
@@ -128,8 +131,9 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
       resourceIds: string[];
       thinkingLevel: ThinkingLevel;
     }) => {
+      const currentView = useSessionStore.getState().sessionsMap[activeRef.current]?.view;
       const isFirstMessage =
-        (useSessionStore.getState().sessionsMap[activeRef.current]?.messages.length ?? 0) === 0;
+        !currentView || (currentView.traces.length === 0 && currentView.preamble.length === 0);
 
       try {
         await sendChatMessage({
@@ -160,7 +164,12 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
   const startNewSession = useCallback(() => {
     const oldId = activeRef.current;
     const current = useSessionStore.getState().sessionsMap[oldId];
-    if (!current || (current.messages.length === 0 && !current.isStreaming)) return;
+    const isEmpty =
+      !current ||
+      (current.view.traces.length === 0 &&
+        current.view.preamble.length === 0 &&
+        !current.view.runtime.isStreaming);
+    if (isEmpty) return;
 
     useSessionStore.getState().releaseSession(oldId);
     setActiveSessionId(crypto.randomUUID());
@@ -181,7 +190,9 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
   const chatStatus: ChatStatus = isStreaming ? 'streaming' : 'ready';
 
   return {
-    messages,
+    view,
+    traces,
+    preamble,
     isStreaming,
     chatStatus,
     activeSessionId,

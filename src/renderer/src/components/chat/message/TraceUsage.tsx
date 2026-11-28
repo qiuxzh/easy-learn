@@ -1,13 +1,13 @@
 import { memo } from 'react';
 import type { Usage } from '@shared/types/chat';
-import type { AppUIMessage } from '@/types/message';
+import type { UIMessageAssistant } from '@/types/chat-view';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 /** 参与合计的用量字段 */
 type UsageField = keyof Usage;
 
 /** 叠加 trace 内所有 assistant 消息的同一字段 */
-function sumField(messages: AppUIMessage[], field: UsageField): number {
+function sumField(messages: UIMessageAssistant[], field: UsageField): number {
   return messages.reduce((sum, message) => sum + (message.usage?.[field] ?? 0), 0);
 }
 
@@ -20,7 +20,11 @@ function formatNumber(value: number): string {
  * 一条 trace 的 token 消耗统计：输入、输出、合计，hover 展开缓存命中与思考。
  * 由调用方保证只在该 trace 结束后渲染——用量要等请求结束才拿得到，运行中显示没有意义。
  */
-export const TraceUsage = memo(function TraceUsage({ messages }: { messages: AppUIMessage[] }) {
+export const TraceUsage = memo(function TraceUsage({
+  messages,
+}: {
+  messages: UIMessageAssistant[];
+}) {
   // 整条 trace 一条用量都没有（请求全失败、provider 未上报）时不显示统计
   if (!messages.some(message => message.usage)) return null;
 

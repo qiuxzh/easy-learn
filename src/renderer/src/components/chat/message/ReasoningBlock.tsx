@@ -1,12 +1,12 @@
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Lightbulb } from 'lucide-react';
 import { ToolRowBase } from '../tools/ToolRowBase';
-import type { AppReasoningPart } from '@/types/message';
+import type { UIReasoningPart } from '@/types/chat-view';
 
 /**
  * 推理块：默认收起的一行。流式时标签流光，点开才看推理正文（与工具行同一套观感）。
  */
-export function ReasoningBlock({ part }: { part: AppReasoningPart }) {
+export function ReasoningBlock({ part }: { part: UIReasoningPart }) {
   const isStreaming = part.state === 'streaming';
 
   return (

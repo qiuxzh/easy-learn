@@ -154,6 +154,22 @@ describe('chat-view-projection', () => {
     });
   });
 
+  it('旧日志里一个 run 内的第二条 user 会开新 trace，但上一条按已完成关闭', () => {
+    const view = hydrateChatView([
+      userEntry('u1', 1),
+      assistantEntry('a1', 2, [{ type: 'text', text: '第一轮' }]),
+      userEntry('u2', 3),
+      assistantEntry('a2', 4, [{ type: 'text', text: '第二轮' }]),
+      runEndEntry('r1', 'run-1', 'completed', 1, 4, 'a2'),
+    ]);
+
+    expect(view.traces).toHaveLength(2);
+    expect(view.traces[0].user?.id).toBe('u1');
+    expect(view.traces[0].status).toBe('completed');
+    expect(view.traces[1].user?.id).toBe('u2');
+    expect(view.traces[1].status).toBe('completed');
+  });
+
   it('空 run 也能生成 error trace', () => {
     const view = hydrateChatView([runEndEntry('r1', 'run-1', 'error', 1, 2)]);
 
@@ -208,32 +224,39 @@ describe('chat-view-projection', () => {
     expect(notices[0].kind === 'notice' && notices[0].notice.type).toBe('compaction');
   });
 
-  it('助手失败时用 status / errorMessage 表达，不生成 error part', () => {
-    const errorMessage: AssistantMessage = {
-      ...ASSISTANT_BASE,
-      content: [],
-      stopReason: 'error',
-      errorMessage: '请求失败',
-      timestamp: 2,
-    };
-    const view = hydrateChatView([
-      userEntry('u1', 1),
-      {
-        kind: 'message',
-        id: 'a1',
-        timestamp: 2,
-        message: errorMessage,
-      },
-      runEndEntry('r1', 'run-1', 'error', 1, 2, 'a1'),
-    ]);
+  it('实时 user message 与落库 user message 复用同一个 id，不会拆成两条 trace', () => {
+    const view = createEmptyChatViewState();
 
-    const assistant = view.traces[0].items[0];
-    expect(assistant).toMatchObject({
-      kind: 'assistant',
-      status: 'error',
-      errorMessage: '请求失败',
-      parts: [],
+    applyTransientEvent(view, {
+      type: 'run_start',
+      runId: 'run-1',
+      startedAt: 1,
     });
+    applyTransientEvent(view, {
+      type: 'message_start',
+      messageId: 'u1',
+      message: {
+        role: 'user',
+        content: '你好',
+        timestamp: 1,
+      },
+    });
+    applyChatFeed(view, {
+      channel: 'log',
+      entry: userEntry('u1', 1),
+    });
+    applyChatFeed(view, {
+      channel: 'log',
+      entry: assistantEntry('a1', 2, [{ type: 'text', text: '你好' }]),
+    });
+    applyChatFeed(view, {
+      channel: 'log',
+      entry: runEndEntry('r1', 'run-1', 'completed', 1, 2, 'a1'),
+    });
+
+    expect(view.traces).toHaveLength(1);
+    expect(view.traces[0].user?.id).toBe('u1');
+    expect(view.traces[0].status).toBe('completed');
   });
 
   it('实时 message_start/message_update 与落库 message 使用同一个节点', () => {
@@ -261,12 +284,6 @@ describe('chat-view-projection', () => {
         type: 'text_delta',
         contentIndex: 0,
         delta: '回答',
-        partial: {
-          ...ASSISTANT_BASE,
-          content: [{ type: 'text', text: '回答' }],
-          stopReason: 'pending',
-          timestamp: 1,
-        },
       },
     });
     applyChatFeed(view, {

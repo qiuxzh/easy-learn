@@ -1,5 +1,5 @@
 import { Loader2, Sparkles } from 'lucide-react';
-import { MessageList } from '@/components/chat/message/MessageList';
+import { TraceList } from '@/components/chat/message/TraceList';
 import type { ChatSession } from '@/hooks/use-chat';
 import { notifySessionsChanged } from '@/hooks/use-sessions';
 
@@ -8,11 +8,8 @@ const DEFAULT_EXAMPLES = ['按第 3 章生成 5 张闪卡', '解释我选中的�
 const GENERAL_EXAMPLES = ['用简单的话解释这个概念', '帮我把思路理一遍', '这条结论有什么反例'];
 
 /**
- * 消息区：加载态 / 空状态 / 消息列表三选一。
+ * 消息区：加载态 / 空状态 / trace 列表三选一。
  * SideChat 与 ChatPage 共用，保证这三种状态与分支处理只有一份。
- *
- * `variant` 只影响空状态文案：临时会话不落库、关掉即弃，示例得换成通用问法。
- * `forkable` 关掉消息上的分支入口：临时会话产生的是持久会话，会脱离「关闭即销毁」的语义。
  */
 export function ChatMessages({
   session,
@@ -23,7 +20,9 @@ export function ChatMessages({
   variant?: 'default' | 'general';
   forkable?: boolean;
 }) {
-  const { messages, chatStatus, activeSessionId, switchSession, isLoadingSession } = session;
+  const { traces, preamble, chatStatus, activeSessionId, switchSession, isLoadingSession } =
+    session;
+  const hasContent = traces.length > 0 || preamble.length > 0;
 
   /** 分支出新会话后，让常驻的会话列表立刻多出一行 */
   const handleForked = (sessionId: string) => {
@@ -34,12 +33,12 @@ export function ChatMessages({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {isLoadingSession && <ChatSessionLoading />}
-      {!isLoadingSession && messages.length === 0 && <ChatEmptyState variant={variant} />}
-      {!isLoadingSession && messages.length > 0 && (
-        <MessageList
-          messages={messages}
+      {!isLoadingSession && !hasContent && <ChatEmptyState variant={variant} />}
+      {!isLoadingSession && hasContent && (
+        <TraceList
+          traces={traces}
+          preamble={preamble}
           status={chatStatus}
-          // 不给 sessionId 时 MessageList 不渲染分支按钮
           sessionId={forkable ? activeSessionId : undefined}
           onForked={handleForked}
         />

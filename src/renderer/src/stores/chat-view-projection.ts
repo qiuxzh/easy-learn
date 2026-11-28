@@ -213,8 +213,14 @@ export function reduceLogEntry(view: ChatViewState, entry: SessionLogEntry): voi
     }
     if (entry.message.role === 'user') {
       let trace = currentTrace(view);
-      if (trace?.user) {
-        trace.status = 'interrupted';
+      // 流式 user 消息和落库 user 消息复用同一个 id，是同一个节点的提交，不能新开 trace
+      const isSameUser = trace?.user?.id === entry.id;
+      if (trace?.user && !isSameUser) {
+        // 旧日志里 steering 会把第二条 user 写进同一个 run。旧 run 到这里已经产出了回答，
+        // 按已完成关闭上一条 trace，再让新 user 开启下一条，不显示成“运行中断”。
+        trace.status = trace.items.some(item => item.kind === 'assistant')
+          ? 'completed'
+          : 'interrupted';
         trace.endedAt = entry.timestamp;
         trace = undefined;
       }

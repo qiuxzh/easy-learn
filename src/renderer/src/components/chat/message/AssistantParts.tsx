@@ -10,20 +10,13 @@ import {
   parseFlashcardChange,
 } from '@/components/chat/tools/FlashcardChangeView';
 import { ReasoningBlock } from './ReasoningBlock';
-import {
-  isAbortPart,
-  isErrorPart,
-  isReasoningPart,
-  isTextPart,
-  isToolCallPart,
-  isToolResultPart,
-} from './utils';
 import type {
-  AppErrorPart,
-  AppToolCallPart,
-  AppToolResultPart,
-  AppUIMessage,
-} from '@/types/message';
+  UIMessageAssistant,
+  UIMessageToolResult,
+  UIPart,
+  UIToolCallPart,
+} from '@/types/chat-view';
+import { isReasoningPart, isTextPart, isToolCallPart } from '@/utils/chat-view-util';
 
 const TOOL_RESULT_MAX_PREVIEW = 400;
 
@@ -71,16 +64,16 @@ function AbortNotice() {
 }
 
 /** 流式响应发生错误时显示的提示 */
-function ErrorNotice({ part }: { part: AppErrorPart }) {
+function ErrorNotice({ errorText }: { errorText: string }) {
   return (
     <div className="w-fit max-w-full rounded-lg border border-danger-border bg-danger-surface px-4 py-2.5 text-sm whitespace-pre-wrap break-words text-destructive">
-      {part.errorText}
+      {errorText}
     </div>
   );
 }
 
 /** 工具输出正文：超长截断，其余按 JSON 格式化 */
-function toOutputText(result: AppToolResultPart): string {
+function toOutputText(result: UIMessageToolResult): string {
   if (result.output.length > TOOL_RESULT_MAX_PREVIEW) {
     return `${result.output.slice(0, TOOL_RESULT_MAX_PREVIEW)}\n…`;
   }
@@ -96,8 +89,8 @@ function ToolCallRow({
   toolCall,
   toolResult,
 }: {
-  toolCall: AppToolCallPart;
-  toolResult?: AppToolResultPart;
+  toolCall: UIToolCallPart;
+  toolResult?: UIMessageToolResult;
 }) {
   const isPending = !toolResult;
   const isError = toolResult ? !toolResult.success : false;
@@ -157,7 +150,11 @@ function ToolCallRow({
  * 按工具类型选择渲染方式：闪卡写入工具用富内容展示改动，
  * 其余情况（含运行中、失败、以及旧日志里没有 details 的记录）走通用工具行。
  */
-function renderToolRow(key: string, toolCall: AppToolCallPart, toolResult?: AppToolResultPart) {
+function renderToolRow(
+  key: string,
+  toolCall: UIToolCallPart,
+  toolResult?: UIMessageToolResult
+): ReactNode {
   const change =
     toolResult && isFlashcardWriteTool(toolCall.toolName)
       ? parseFlashcardChange(toolResult.details)
@@ -170,30 +167,47 @@ function renderToolRow(key: string, toolCall: AppToolCallPart, toolResult?: AppT
   );
 }
 
-/** 渲染一条 assistant 消息中的所有 parts */
+/** 渲染一条没有对应 tool-call 的孤儿工具结果。 */
+export function ToolResultOnlyRow({ result }: { result: UIMessageToolResult }) {
+  return renderToolRow(
+    result.id,
+    {
+      type: 'tool-call',
+      toolCallId: result.toolCallId,
+      toolName: result.toolName,
+      input: '',
+    },
+    result
+  );
+}
+
+/**
+ * 渲染一条 assistant 消息的 parts 与终态提示。
+ *
+ * 调用方可以传入 parts 子集：trace 渲染会把同一消息拆成过程片段和回答片段，
+ * 两个片段都必须保留 message.id，才能复用工具调用结果与稳定的 key。
+ */
 export const AssistantParts = memo(function AssistantParts({
-  msg,
+  message,
+  parts = message.parts,
+  toolResults,
   raw = false,
+  showStatus = true,
 }: {
-  msg: AppUIMessage;
+  message: UIMessageAssistant;
+  /** 要渲染的 parts；省略时渲染整条消息，传入子集时由调用方保证顺序 */
+  parts?: UIPart[];
+  /** key = toolCallId */
+  toolResults: ReadonlyMap<string, UIMessageToolResult>;
   /** 为 true 时 text part 按原始 Markdown 文本展示，工具调用与推理块不受影响 */
   raw?: boolean;
+  /** 为 false 时不渲染 abort / error 终态提示；过程片段不应重复显示 trace 级状态 */
+  showStatus?: boolean;
 }) {
   const elements = useMemo(() => {
-    // 预构建 callId → tool-result 映射，避免重复匹配
-    const resultByCallId = new Map<string, AppToolResultPart>();
-    for (const part of msg.parts) {
-      if (isToolResultPart(part)) {
-        resultByCallId.set(part.toolCallId, part);
-      }
-    }
-
-    // 跟踪已经被 tool-call 关联过的 result，避免与下方 tool-result 分支重复渲染
-    const consumedResults = new Set<string>();
-
     const elems: ReactNode[] = [];
-    msg.parts.forEach((part, index) => {
-      const key = `${msg.id}-part-${index}`;
+    parts.forEach((part, index) => {
+      const key = `${message.id}-part-${index}`;
 
       if (isTextPart(part)) {
         if (!part.text) return;
@@ -216,44 +230,23 @@ export const AssistantParts = memo(function AssistantParts({
       }
 
       if (isToolCallPart(part)) {
-        const toolResult = resultByCallId.get(part.toolCallId);
-        if (toolResult) consumedResults.add(part.toolCallId);
-        elems.push(renderToolRow(key, part, toolResult));
-        return;
-      }
-
-      if (isToolResultPart(part)) {
-        // 已被对应 tool-call 渲染过则跳过
-        if (consumedResults.has(part.toolCallId)) return;
-        // 孤儿 result（缺少对应 tool-call）：用占位 call 渲染
-        elems.push(
-          renderToolRow(
-            key,
-            {
-              type: 'tool-call',
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              input: part.input,
-            },
-            part
-          )
-        );
-        return;
-      }
-
-      if (isAbortPart(part)) {
-        elems.push(<AbortNotice key={key} />);
-        return;
-      }
-
-      if (isErrorPart(part)) {
-        elems.push(<ErrorNotice key={key} part={part} />);
-        return;
+        elems.push(renderToolRow(key, part, toolResults.get(part.toolCallId)));
       }
     });
 
+    if (showStatus && message.status === 'aborted') {
+      elems.push(<AbortNotice key={`${message.id}-aborted`} />);
+    } else if (showStatus && message.status === 'error') {
+      elems.push(
+        <ErrorNotice
+          key={`${message.id}-error`}
+          errorText={message.errorMessage || '模型调用失败'}
+        />
+      );
+    }
+
     return elems;
-  }, [msg, raw]);
+  }, [message, parts, raw, showStatus, toolResults]);
 
   if (elements.length === 0) return null;
 
