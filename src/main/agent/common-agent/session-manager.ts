@@ -15,12 +15,12 @@ import type {
   SessionLogEntryKind,
 } from '@main/contracts/session';
 import type { SessionLogEntryRepo } from '@main/contracts/session-repo';
-import type { SessionRepo } from '@main/contracts/session-repo';
+import type { BranchRepo } from '@main/contracts/session-repo';
 
 /** 会话日志所需的两个仓储，只在装配时由 `createSessionStore` 接收。 */
 export interface SessionRepos {
-  /** 会话行。 */
-  sessionRepo: SessionRepo;
+  /** 分支行。 */
+  branchRepo: BranchRepo;
   /** 事件行。 */
   entryRepo: SessionLogEntryRepo;
 }
@@ -274,7 +274,7 @@ export function createSessionStore(repos: SessionRepos): SessionStore {
   };
 
   const load = (sessionId: string): BranchSnapshot => {
-    const tipEventId = repos.sessionRepo.findTipEventId(sessionId);
+    const tipEventId = repos.branchRepo.findTipEventId(sessionId);
     if (tipEventId === null) {
       return { tipEventId: null, entries: [] };
     }
@@ -297,7 +297,7 @@ export function createSessionStore(repos: SessionRepos): SessionStore {
       if (!row) break;
 
       const otherChildren = repos.entryRepo.listChildIds(cursor).filter(id => id !== cameFrom);
-      if (otherChildren.length > 0 || repos.sessionRepo.existsByTipEventId(cursor)) break;
+      if (otherChildren.length > 0 || repos.branchRepo.existsByTipEventId(cursor)) break;
 
       rows.push(row);
       cameFrom = cursor;
@@ -314,11 +314,11 @@ export function createSessionStore(repos: SessionRepos): SessionStore {
     append: input => repos.entryRepo.appendAndMoveTip(input),
 
     drop: sessionId => {
-      const tipEventId = repos.sessionRepo.findTipEventId(sessionId);
+      const tipEventId = repos.branchRepo.findTipEventId(sessionId);
       const unreachableRows = tipEventId === null ? [] : collectUnreachableRows(tipEventId);
 
-      // 会话与事件的删除在同一个事务里；附件属于另一个聚合，由调用方拿到 id 后清理
-      repos.sessionRepo.deleteWithEvents({
+      // 分支与事件的删除在同一个事务里；附件属于另一个聚合，由调用方拿到 id 后清理
+      repos.branchRepo.deleteWithEvents({
         id: sessionId,
         eventIds: unreachableRows.map(row => row.id),
       });
@@ -338,7 +338,7 @@ export function createSessionStore(repos: SessionRepos): SessionStore {
 /**
  * 单个会话的运行时日志视图：**当前所在的那条分支**，以及往它追加。
  * 会话本身只是「指向某个事件的引用」，所以这里同时维护那个引用（tip）并在每次追加后移动它。
- * 一个 sessionId 同时只应存在一个实例，由 SessionService 的运行时池保证。
+ * 一个 sessionId 同时只应存在一个实例，由 ChatService 的运行时池保证。
  */
 export class SessionManager {
   /** 所属会话 id。 */

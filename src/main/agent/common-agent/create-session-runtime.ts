@@ -5,7 +5,7 @@ import type { StreamFn } from '../model/stream-fn';
 import type { ModelRuntime } from '../model/model-runtime';
 import type { Model } from '../model/types';
 import type { AgentDefinition } from './agent-definition';
-import { AgentSession } from './agent-session';
+import { SessionRuntime } from './session-runtime';
 import { createImageHydrator } from './util/hydrate-images';
 import type { SessionManager } from './session-manager';
 
@@ -15,7 +15,7 @@ type AgentInitialState = Partial<
 >;
 
 /** 组装一次会话所需的输入。除品类与会话日志外都有默认行为。 */
-export interface CreateAgentSessionOptions {
+export interface CreateSessionRuntimeOptions {
   /** 品类定义，决定系统提示与工具集。 */
   definition: AgentDefinition;
   /** 已建好的会话日志视图，由调用方按自己的仓储装配。 */
@@ -33,12 +33,12 @@ export interface CreateAgentSessionOptions {
 }
 
 /**
- * 组装会话：把品类定义、模型配置与会话日志合成一个可运行的 AgentSession。
+ * 组装会话：把品类定义、模型配置与会话日志合成一个可运行的 SessionRuntime。
  * 新建与重建是同一条路径——日志为空即新建，有日志则按日志回放上下文与运行期设置。
  */
-export function createAgentSession(options: CreateAgentSessionOptions): AgentSession {
+export function createSessionRuntime(options: CreateSessionRuntimeOptions): SessionRuntime {
   const { definition, modelRuntime, sessionManager } = options;
-  // 投影不含压缩摘要；摘要由 AgentSession 在请求期注入
+  // 投影不含压缩摘要；摘要由 SessionRuntime 在请求期注入
   const projection = sessionManager.buildProjection();
 
   // 模型优先级：显式指定 → 日志中最近变更 → 配置默认模型
@@ -74,5 +74,5 @@ export function createAgentSession(options: CreateAgentSessionOptions): AgentSes
     }),
   });
 
-  return new AgentSession({ agent, sessionManager });
+  return new SessionRuntime({ agent, sessionManager });
 }

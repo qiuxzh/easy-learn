@@ -8,15 +8,15 @@ import type { ResourceRetrievalService } from '@main/service/library/resource-re
 import type { CardModule } from '@main/service/create-card-module';
 import { createSessionStore } from '@main/agent/common-agent/session-manager';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
-import { SessionService } from './session-service';
+import { ChatService } from './chat-service';
 import { createReadingAgent } from './reading-agent';
 import { createResourceTools } from './tools/resource-tools';
 import { createFlashcardTools } from './tools/flashcard-tools';
 
 /** chat 模块对外暴露的能力。 */
 export interface ChatModule {
-  /** 会话服务。 */
-  sessionService: SessionService;
+  /** chat 模块门面。 */
+  chatService: ChatService;
   /** 阅读智能体定义（系统提示 + 工具集）。 */
   definition: AgentDefinition;
 }
@@ -59,10 +59,11 @@ export function createChatModule(deps: ChatModuleDeps): ChatModule {
     ...createFlashcardTools({ cardService: deps.cardModule.cardService }),
   ]);
 
-  const session = new SessionService({
-    sessionRepo: deps.repos.sessionRepo,
+  const chatService = new ChatService({
+    branchRepo: deps.repos.branchRepo,
+    chatRepo: deps.repos.chatRepo,
     store: createSessionStore({
-      sessionRepo: deps.repos.sessionRepo,
+      branchRepo: deps.repos.branchRepo,
       entryRepo: deps.repos.sessionLogEntryRepo,
     }),
     attachmentService: deps.attachmentService,
@@ -71,5 +72,5 @@ export function createChatModule(deps: ChatModuleDeps): ChatModule {
     definition,
   });
 
-  return { sessionService: session, definition };
+  return { chatService, definition };
 }

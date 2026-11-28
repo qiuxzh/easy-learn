@@ -23,7 +23,7 @@ export function setupIpcHandlers(app: App): void {
     app.services.resourceEmbeddingService
   );
   registerTaskHandlers(app.services.taskService);
-  registerChatHandlers(app.services.sessionService);
+  registerChatHandlers(app.services.chatService);
   registerSettingsHandlers(app.configService, app.services.embeddingService);
   registerAppHandlers();
 }

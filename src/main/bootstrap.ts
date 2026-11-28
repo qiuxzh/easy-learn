@@ -7,7 +7,7 @@ import type { Paths } from './paths';
 import type { UiEventPublisher } from './contracts/ui-event-publisher';
 import type { ModelConfig } from './contracts/model-config';
 import type { FlashcardService } from './service/flashcard-service';
-import type { SessionService } from './chat/session-service';
+import type { ChatService } from './chat/chat-service';
 import { createAttachmentStore } from './infra/attachment-store';
 import { createRepos } from './infra/repo/repos';
 import { createCardModule } from './service/create-card-module';
@@ -48,7 +48,7 @@ export interface AppServices {
   libraryService: LibraryService;
   libraryOcrService: LibraryOcrService;
   resourceEmbeddingService: ResourceEmbeddingService;
-  sessionService: SessionService;
+  chatService: ChatService;
   taskService: TaskScheduler;
 }
 
@@ -183,12 +183,12 @@ export function bootstrap(deps: AppDeps): App {
       libraryService,
       libraryOcrService,
       resourceEmbeddingService,
-      sessionService: chatModule.sessionService,
+      chatService: chatModule.chatService,
       taskService,
     },
     shutdown: async () => {
       await taskService.shutdown();
-      await chatModule.sessionService.dispose();
+      await chatModule.chatService.dispose();
       db.sqlite.close();
     },
   };

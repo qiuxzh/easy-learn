@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
 import type { DbHandle } from '@main/infra/db/connection';
-import { sessionEventTable, agentSessionTable } from '@main/infra/db/schema';
+import { sessionEventTable, sessionBranchTable } from '@main/infra/db/schema';
 import type { SessionLogEntryRow } from '@main/infra/db/schema';
 import type {
   SessionLogEntryAppend,
@@ -56,9 +56,9 @@ export function createSessionLogEntryRepo(handle: DbHandle): SessionLogEntryRepo
           .get();
 
         const updated = handle.db
-          .update(agentSessionTable)
+          .update(sessionBranchTable)
           .set({ tipEventId: input.id, updatedAt: input.now })
-          .where(eq(agentSessionTable.id, input.sessionId))
+          .where(eq(sessionBranchTable.id, input.sessionId))
           .run();
 
         // 会话行不存在就整体回滚，避免留下一条没有任何分支引用的孤儿事件

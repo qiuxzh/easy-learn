@@ -1,14 +1,20 @@
 // 井号开头表示是后端向前端发送的消息
 export enum IpcChannel {
   // 会话管理（模块 src/main/chat）
-  /** 会话摘要列表，按最近活跃倒序，含运行态 */
+  /** 分支摘要列表，按最近活跃倒序，含运行态 */
   Chat_ListSessionSummary = 'chat:listSessionSummary',
+  /** 对话摘要列表，包含分支与聚合运行态 */
+  Chat_ListChats = 'chat:listChats',
   Chat_RenameSession = 'chat:renameSession',
   Chat_DeleteSession = 'chat:deleteSession',
-  /** 打开会话：返回摘要、完整日志与运行态快照 */
+  /** 打开分支：返回摘要、完整日志与运行态快照 */
   Chat_OpenSession = 'chat:openSession',
+  /** 打开对话：返回 chat、当前分支、日志与运行态快照 */
+  Chat_OpenChat = 'chat:openChat',
   /** 从某条助手消息分支出一个新会话 */
   Chat_ForkSession = 'chat:forkSession',
+  /** 从某个落库事件 fork：同 chat 分支或新建 chat */
+  Chat_ForkBranch = 'chat:forkBranch',
 
   // AI 流式响应
   Chat_StreamSend = 'chat:streamSend',

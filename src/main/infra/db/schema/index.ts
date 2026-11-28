@@ -13,12 +13,15 @@ import {
   cardGroupIdIndexSQL,
   cardDueIndexSQL,
 } from './flashcard';
+import { chatTable, chatSQL, chatUpdatedAtIndexSQL } from './chat';
 import {
-  agentSessionTable,
-  agentSessionSQL,
-  agentSessionUpdatedAtIndexSQL,
-  agentSessionTipIndexSQL,
-} from './agent-session';
+  sessionBranchTable,
+  sessionBranchSQL,
+  sessionBranchUpdatedAtIndexSQL,
+  sessionBranchTipIndexSQL,
+  sessionBranchChatIndexSQL,
+  sessionBranchParentIndexSQL,
+} from './session-branch';
 import {
   sessionEventTable,
   sessionEventSQL,
@@ -42,7 +45,8 @@ import {
 export {
   cardGroupTable,
   cardTable,
-  agentSessionTable,
+  chatTable,
+  sessionBranchTable,
   sessionEventTable,
   embedIndexTable,
   attachmentTable,
@@ -53,8 +57,9 @@ export {
 };
 export type { ResourceRow, InsertResourceRow } from './resource';
 export type { AttachmentRow, InsertAttachmentRow } from './attachment';
-export type { CardGroupRow, InsertCardGroupRow, CardRow, InsertCardRow } from './flashcard';
-export type { AgentSessionRow, InsertAgentSessionRow } from './agent-session';
+export type { CardGroupRow, CardRow, InsertCardGroupRow, InsertCardRow } from './flashcard';
+export type { ChatRow, InsertChatRow } from './chat';
+export type { SessionBranchRow, InsertSessionBranchRow } from './session-branch';
 export type { SessionLogEntryRow, InsertSessionLogEntryRow } from './session-event';
 export type { EmbedIndexRow, InsertEmbedIndexRow } from './embed-index';
 export type { TaskRow, InsertTaskRow } from './task';
@@ -67,9 +72,13 @@ export const tableSQLs = [
   cardSQL,
   cardGroupIdIndexSQL,
   cardDueIndexSQL,
-  agentSessionSQL,
-  agentSessionUpdatedAtIndexSQL,
-  agentSessionTipIndexSQL,
+  chatSQL,
+  chatUpdatedAtIndexSQL,
+  sessionBranchSQL,
+  sessionBranchUpdatedAtIndexSQL,
+  sessionBranchTipIndexSQL,
+  sessionBranchChatIndexSQL,
+  sessionBranchParentIndexSQL,
   sessionEventSQL,
   sessionEventParentIndexSQL,
   sessionEventKindIndexSQL,

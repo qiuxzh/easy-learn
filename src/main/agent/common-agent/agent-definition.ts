@@ -2,7 +2,7 @@ import type { TSchema } from 'typebox';
 import type { AgentTool } from '../core/agent';
 
 /**
- * agent-session 层使用的工具定义：在内核工具之上追加"用法说明"。
+ * SessionRuntime 层使用的工具定义：在内核工具之上追加"用法说明"。
  * 说明只用于组装系统提示，内核执行时不读它，所以不放进 AgentTool。
  */
 export interface SessionTool<

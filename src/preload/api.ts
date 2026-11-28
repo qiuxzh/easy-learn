@@ -3,8 +3,12 @@ import type { AttachmentStoreRequest } from '@shared/api/attachment-api';
 import type {
   ChatFeedPayload,
   DeleteSessionRequest,
+  ForkBranchRequest,
+  ForkBranchResult,
   ForkSessionRequest,
   ForkSessionResult,
+  OpenChatRequest,
+  OpenChatResult,
   OpenSessionRequest,
   OpenSessionResult,
   RenameSessionRequest,
@@ -14,6 +18,7 @@ import type {
   StreamSendRequest,
   StreamSendResponse,
 } from '@shared/api/chat-api';
+import type { ChatSummary } from '@shared/types/chat/summary';
 import type { FileOpenRequest, FileOpenResult } from '@shared/types/file';
 import type {
   CreateFolderInput,
@@ -70,8 +75,11 @@ export const api = {
   // 会话管理
   listSessions: () =>
     ipcRenderer.invoke(IpcChannel.Chat_ListSessionSummary) as Promise<SessionSummary[]>,
+  listChats: () => ipcRenderer.invoke(IpcChannel.Chat_ListChats) as Promise<ChatSummary[]>,
   openSession: (params: OpenSessionRequest) =>
     ipcRenderer.invoke(IpcChannel.Chat_OpenSession, params) as Promise<OpenSessionResult>,
+  openChat: (params: OpenChatRequest) =>
+    ipcRenderer.invoke(IpcChannel.Chat_OpenChat, params) as Promise<OpenChatResult>,
   renameSession: (params: RenameSessionRequest) =>
     ipcRenderer.invoke(IpcChannel.Chat_RenameSession, params),
   deleteSession: (params: DeleteSessionRequest) =>
@@ -79,6 +87,9 @@ export const api = {
   /** 从某条助手消息分支出一个新会话，返回新会话摘要 */
   forkSession: (params: ForkSessionRequest) =>
     ipcRenderer.invoke(IpcChannel.Chat_ForkSession, params) as Promise<ForkSessionResult>,
+  /** 从某个落库事件 fork；target 决定同一 chat 内建分支还是新建 chat */
+  forkBranch: (params: ForkBranchRequest) =>
+    ipcRenderer.invoke(IpcChannel.Chat_ForkBranch, params) as Promise<ForkBranchResult>,
 
   // 流式响应 - render 发起请求
   sendMessage: (params: StreamSendRequest) =>

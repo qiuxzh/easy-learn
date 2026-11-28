@@ -7,6 +7,7 @@
 
 import type { AgentMessage, ImageContent, ThinkingLevel } from '@shared/types/chat';
 import type { ChatFeedEvent, SessionLogEntry } from '@shared/types/chat/session';
+import type { BranchSummary, ChatSummary } from '@shared/types/chat/summary';
 
 /** 会话列表项。 */
 export interface SessionSummary {
@@ -69,6 +70,40 @@ export interface ForkSessionResult {
   summary: SessionSummary;
 }
 
+/** fork 的目标容器。 */
+export type ForkBranchTarget = 'same-chat' | 'new-chat';
+
+/** 从某个已落库事件 fork。 */
+export interface ForkBranchRequest {
+  /** 源分支。 */
+  sourceBranchId: string;
+  /** 分叉事件；trace 级 fork 应传该 trace 的 run_end entry id。 */
+  forkEventId: string;
+  /** 在同一 chat 内建分支，还是新建 chat。 */
+  target: ForkBranchTarget;
+  /** 新分支或新对话标题。 */
+  title?: string;
+}
+
+/** fork 结果：返回受影响的 chat 与新分支。 */
+export interface ForkBranchResult {
+  chat: ChatSummary;
+  branch: BranchSummary;
+}
+
+/** 打开对话请求。 */
+export interface OpenChatRequest {
+  chatId: string;
+}
+
+/** 打开对话：返回 chat 摘要、当前分支、日志与运行态。 */
+export interface OpenChatResult {
+  chat: ChatSummary;
+  activeBranch: BranchSummary;
+  entries: SessionLogEntry[];
+  run: SessionRunState;
+}
+
 /** 发送消息请求。 */
 export interface StreamSendRequest {
   sessionId: string;
@@ -104,5 +139,7 @@ export interface StreamAbortResponse {
 /** 后端推送给前端的会话事件。 */
 export interface ChatFeedPayload {
   sessionId: string;
+  /** 所属对话；subagent/temp 可能为空。 */
+  chatId?: string;
   feed: ChatFeedEvent;
 }

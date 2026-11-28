@@ -50,15 +50,15 @@ function toUiAssistantEvent(
   }
 }
 
-/** 构造 AgentSession 所需的依赖与会话级配置。 */
-interface AgentSessionOptions {
-  /** 已经装配好的内核 Agent，由组装层（createAgentSession）产出。 */
+/** 构造 SessionRuntime 所需的依赖与会话级配置。 */
+interface SessionRuntimeOptions {
+  /** 已经装配好的内核 Agent，由组装层（createSessionRuntime）产出。 */
   agent: Agent;
   /** 该会话的日志管理器，唯一实例。 */
   sessionManager: SessionManager;
 }
 
-/** Options for AgentSession.prompt() */
+/** Options for SessionRuntime.prompt() */
 export interface PromptOptions {
   images?: ImageContent[];
   /** 本条消息引用的资料 id；注入层开发中，目前只把 id 送到会话层，尚未组装提示文案 */
@@ -68,10 +68,10 @@ export interface PromptOptions {
 /**
  * 会话运行时：把装配好的内核 Agent 与持久化日志绑在一起。
  * 只负责跑——订阅事件、落库、prompt/abort、维护运行期设置；
- * 模型选择、系统提示与工具集由组装层（createAgentSession）决定。
+ * 模型选择、系统提示与工具集由组装层（createSessionRuntime）决定。
  * 一个 sessionId 同时只应存在一个实例，由外部池保证唯一。
  */
-export class AgentSession {
+export class SessionRuntime {
   /** 内核 Agent，状态与消息记录从它读取。 */
   readonly agent: Agent;
   readonly sessionManager: SessionManager;
@@ -98,7 +98,7 @@ export class AgentSession {
 
   private compactionAbortController: AbortController | undefined;
 
-  constructor(options: AgentSessionOptions) {
+  constructor(options: SessionRuntimeOptions) {
     this.agent = options.agent;
     this.sessionManager = options.sessionManager;
     // 用箭头函数包一层：内核按普通函数调用监听器，方法引用会丢失 this

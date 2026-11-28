@@ -138,7 +138,7 @@ DSH 的做法（上下文挂在 user 上）少一个 role，但把“用户说�
 - `SessionEntryKind` 是闭集，新增记录种类要改契约；
 - compaction 在 `sessionEntryToContextMessages` 里被投影成一条普通 user 字符串，丢掉了“这是摘要”的语义；
 - `model_change` 只在新建会话时写一次，`getSessionContextSettings` 的 TODO 就是这个问题；
-- `transformContext` 声明了但 `create-agent-session.ts` 从未接线，真正跑的只有 `convertToLlm` 里的图片水合。
+- `transformContext` 声明了但 `create-session-runtime.ts` 从未接线，真正跑的只有 `convertToLlm` 里的图片水合。
 
 ### 推荐：保留记录树，收敛信封
 
@@ -156,7 +156,7 @@ type SessionRecord =
 规则：
 
 - 数据库 `type` 用 `string`，加载时 `parseRecord` 校验；不认识的 type 丢弃并记日志，不让它阻断整条分支。
-- `SessionRecord` 只在 session 层出现。`AgentSession` 对外发的是 `AgentMessage`，不是 record。
+- `SessionRecord` 只在 session 层出现。`SessionRuntime` 对外发的是 `AgentMessage`，不是 record。
 - 信封必须带种类标签，因为加载要分派、查询要过滤、未来要演进；但信封不知道 `AgentMessage` 的语义，也不参与模型投影。
 - 不再维护 `SessionEntryKind` 这种闭集契约；闭集放在 `SessionRecord` 的判别联合里，由 `parseRecord` 守住。
 
@@ -208,7 +208,7 @@ const context: ContextMessage = {
 
 **持久化的判断**：注入后的 context 消息要落库。理由是压缩、重开、分支都从日志重建；不落库的话，重开后会丢失“当时模型看到过什么”，压缩摘要也会和实际上下文对不上。代价是日志变大，靠压缩和保留策略解决。
 
-**注入时机**：用 `prepareNextTurn`。learn-app 已经在这个钩子上挂压缩（`agent-session.ts` 的 `_initNextTurnRefresh`），再加一个上下文刷新是同一类逻辑：turn 结束、下一次请求之前，检查哪些 producer 需要更新，返回新的 context。首轮没有 turn，用 `prompt([userMessage, contextMessage])` 一起送进去。
+**注入时机**：用 `prepareNextTurn`。learn-app 已经在这个钩子上挂压缩（`session-runtime.ts` 的 `_initNextTurnRefresh`），再加一个上下文刷新是同一类逻辑：turn 结束、下一次请求之前，检查哪些 producer 需要更新，返回新的 context。首轮没有 turn，用 `prompt([userMessage, contextMessage])` 一起送进去。
 
 三个已知的坑：
 
@@ -310,7 +310,7 @@ message (事实来源) ──► ViewMessage
 
 ### 接上下文注入
 
-- 在 `AgentSession` 的 `prepareNextTurn` 里，除了压缩，再跑一遍 context producer（时间、阅读位置、选中文本等）。
+- 在 `SessionRuntime` 的 `prepareNextTurn` 里，除了压缩，再跑一遍 context producer（时间、阅读位置、选中文本等）。
 - 产生 `ContextMessage` 后：`sessionManager.appendMessage(context)` + `agent.state.messages.push(context)`。
 - 首轮在 `prompt([user])` 时追加 context。
 - UI 默认过滤 `role === 'context'`。
@@ -373,7 +373,7 @@ learn-app：
 
 - `src/shared/types/chat.ts`：现有三条消息、`SessionEntry`、IPC 契约。
 - `src/main/agent/common-agent/session-manager.ts`：entry 树、`buildContextEntries`、压缩切点。
-- `src/main/agent/common-agent/create-agent-session.ts`：`convertToLlm` 装配、模型回放。
-- `src/main/agent/common-agent/agent-session.ts`：`prepareNextTurn` 压缩钩子。
+- `src/main/agent/common-agent/create-session-runtime.ts`：`convertToLlm` 装配、模型回放。
+- `src/main/agent/common-agent/session-runtime.ts`：`prepareNextTurn` 压缩钩子。
 - `src/renderer/src/utils/message-util.ts`：现有历史映射与 parts 转换。
 - `src/renderer/src/stores/chat-stream-controller.ts`：流式增量拼装。

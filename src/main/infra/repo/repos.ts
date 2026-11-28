@@ -1,15 +1,17 @@
 import type { DbHandle } from '@main/infra/db/connection';
 import type { AttachmentRepo } from '@main/contracts/attachment-repo';
 import type { CardGroupRepo, CardRepo } from '@main/contracts/card-repo';
-import type { SessionLogEntryRepo, SessionRepo } from '@main/contracts/session-repo';
+import type { BranchRepo, SessionLogEntryRepo } from '@main/contracts/session-repo';
+import type { ChatRepo } from '@main/contracts/chat-repo';
 import type { EmbedIndexRepo, EmbedVectorRepo } from '@main/contracts/embed-repo';
 import { createAttachmentRepo } from './create-attachment-repo';
 import { createCardGroupRepo } from './create-card-group-repo';
 import { createCardRepo } from './create-card-repo';
+import { createChatRepo } from './create-chat-repo';
 import { createEmbedIndexRepo } from './create-embed-index-repo';
 import { createEmbedVectorRepo } from './create-embed-vector-repo';
 import { createSessionLogEntryRepo } from './create-session-event-repo';
-import { createSessionRepo } from './create-session-repo';
+import { createBranchRepo } from './create-branch-repo';
 import { createResourceRepo } from './create-resource-repo';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
 import { createTaskRepo } from './create-task-repo';
@@ -23,7 +25,8 @@ export interface Repos {
   attachmentRepo: AttachmentRepo;
   cardRepo: CardRepo;
   cardGroupRepo: CardGroupRepo;
-  sessionRepo: SessionRepo;
+  chatRepo: ChatRepo;
+  branchRepo: BranchRepo;
   sessionLogEntryRepo: SessionLogEntryRepo;
   embedIndexRepo: EmbedIndexRepo;
   embedVectorRepo: EmbedVectorRepo;
@@ -48,7 +51,8 @@ export function createRepos(db: DbHandle): Repos {
     attachmentRepo: createAttachmentRepo(db),
     cardRepo: createCardRepo(db),
     cardGroupRepo: createCardGroupRepo(db),
-    sessionRepo: createSessionRepo(db),
+    chatRepo: createChatRepo(db),
+    branchRepo: createBranchRepo(db),
     sessionLogEntryRepo: createSessionLogEntryRepo(db),
     embedIndexRepo,
     embedVectorRepo,
