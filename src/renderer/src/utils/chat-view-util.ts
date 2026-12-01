@@ -125,8 +125,17 @@ export function toolResultsByCallId(trace: ChatTrace): Map<string, UIMessageTool
   return new Map(traceToolResults(trace).map(result => [result.toolCallId, result]));
 }
 
-/** trace 的分支点：最后一条已落库的助手消息 id。 */
+/**
+ * trace 的分支点。
+ *
+ * 运行中的 trace 一律不可分叉；非流式的 completed / aborted / error /
+ * interrupted 都以 run_end 记录为分支点，空 run 也一样。
+ */
 export function forkEntryIdOfTrace(trace: ChatTrace): string | undefined {
+  if (trace.status === 'running') return undefined;
+  if (trace.forkEventId) return trace.forkEventId;
+
+  // 兼容没有 run_end 的旧日志：退回最后一条已完成的助手消息。
   const assistants = traceAssistantMessages(trace);
   const last = assistants[assistants.length - 1];
   if (!last || last.status === 'streaming') return undefined;

@@ -2,17 +2,16 @@ import type { ImageContent } from '@shared/types/chat';
 import type { AttachmentStoreRequest } from '@shared/api/attachment-api';
 import type {
   ChatFeedPayload,
-  DeleteSessionRequest,
+  DeleteBranchRequest,
+  DeleteChatRequest,
   ForkBranchRequest,
   ForkBranchResult,
-  ForkSessionRequest,
-  ForkSessionResult,
+  OpenBranchRequest,
+  OpenBranchResult,
   OpenChatRequest,
   OpenChatResult,
-  OpenSessionRequest,
-  OpenSessionResult,
-  RenameSessionRequest,
-  SessionSummary,
+  RenameBranchRequest,
+  RenameChatRequest,
   StreamAbortRequest,
   StreamAbortResponse,
   StreamSendRequest,
@@ -72,21 +71,18 @@ import type {
 } from '@shared/config';
 
 export const api = {
-  // 会话管理
-  listSessions: () =>
-    ipcRenderer.invoke(IpcChannel.Chat_ListSessionSummary) as Promise<SessionSummary[]>,
+  // 对话与分支管理
   listChats: () => ipcRenderer.invoke(IpcChannel.Chat_ListChats) as Promise<ChatSummary[]>,
-  openSession: (params: OpenSessionRequest) =>
-    ipcRenderer.invoke(IpcChannel.Chat_OpenSession, params) as Promise<OpenSessionResult>,
   openChat: (params: OpenChatRequest) =>
     ipcRenderer.invoke(IpcChannel.Chat_OpenChat, params) as Promise<OpenChatResult>,
-  renameSession: (params: RenameSessionRequest) =>
-    ipcRenderer.invoke(IpcChannel.Chat_RenameSession, params),
-  deleteSession: (params: DeleteSessionRequest) =>
-    ipcRenderer.invoke(IpcChannel.Chat_DeleteSession, params),
-  /** 从某条助手消息分支出一个新会话，返回新会话摘要 */
-  forkSession: (params: ForkSessionRequest) =>
-    ipcRenderer.invoke(IpcChannel.Chat_ForkSession, params) as Promise<ForkSessionResult>,
+  renameChat: (params: RenameChatRequest) => ipcRenderer.invoke(IpcChannel.Chat_RenameChat, params),
+  deleteChat: (params: DeleteChatRequest) => ipcRenderer.invoke(IpcChannel.Chat_DeleteChat, params),
+  openBranch: (params: OpenBranchRequest) =>
+    ipcRenderer.invoke(IpcChannel.Chat_OpenBranch, params) as Promise<OpenBranchResult>,
+  renameBranch: (params: RenameBranchRequest) =>
+    ipcRenderer.invoke(IpcChannel.Chat_RenameBranch, params),
+  deleteBranch: (params: DeleteBranchRequest) =>
+    ipcRenderer.invoke(IpcChannel.Chat_DeleteBranch, params),
   /** 从某个落库事件 fork；target 决定同一 chat 内建分支还是新建 chat */
   forkBranch: (params: ForkBranchRequest) =>
     ipcRenderer.invoke(IpcChannel.Chat_ForkBranch, params) as Promise<ForkBranchResult>,

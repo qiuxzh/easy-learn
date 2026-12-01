@@ -1,4 +1,5 @@
 import { type ComponentType, type ReactNode, memo } from 'react';
+import type { ForkBranchTarget } from '@shared/api/chat-api';
 import type { ChatTrace, UIMessage, UIMessageToolResult, UIMessageUser } from '@/types/chat-view';
 import {
   findTraceAnswer,
@@ -28,7 +29,7 @@ export type TraceItemProps = {
   onToggleProcess: (traceId: string, open: boolean) => void;
   onCopy: (id: string) => void;
   onToggleRaw: (traceId: string) => void;
-  onFork: ((entryId: string) => void) | undefined;
+  onFork: ((entryId: string, target: ForkBranchTarget) => void) | undefined;
   UserMessageComponent: ComponentType<{
     message: UIMessageUser;
     className?: string;
@@ -190,7 +191,8 @@ export const TraceItem = memo(function TraceItem({
         )}
 
         <div className="mt-2 flex items-center gap-1.5">
-          {showAssistantToolbar || assistantCopyVisible || forkEntryId !== undefined ? (
+          {!isTraceStreaming &&
+          (showAssistantToolbar || assistantCopyVisible || forkEntryId !== undefined) ? (
             <MessageToolbar
               text={assistantText}
               heightClass="h-7"
@@ -202,7 +204,7 @@ export const TraceItem = memo(function TraceItem({
               onToggleRaw={assistantText.trim() ? () => onToggleRaw(trace.id) : undefined}
               onFork={
                 onFork !== undefined && forkEntryId !== undefined
-                  ? () => onFork(forkEntryId)
+                  ? target => onFork(forkEntryId, target)
                   : undefined
               }
             />

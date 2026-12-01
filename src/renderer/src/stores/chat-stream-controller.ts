@@ -1,6 +1,6 @@
 import type { ChatFeedPayload } from '@shared/api/chat-api';
 import type { ChatFeedEvent } from '@shared/types/chat/session';
-import { useSessionStore } from '@/stores/session-store';
+import { useChatStore } from '@/stores/chat-store';
 
 /**
  * chatStreamController：会话推送事件的唯一入口。
@@ -27,7 +27,7 @@ function flushPendingFeeds(): void {
 
   const batch = pending;
   pending = [];
-  useSessionStore.getState().applyFeeds(batch);
+  useChatStore.getState().applyFeeds(batch);
 }
 
 /**

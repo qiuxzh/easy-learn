@@ -6,7 +6,9 @@ docs/pitfalls 是项目中遇到的问题和解决方法的文档，遇到问题
 
 项目需求文档在 docs/require
 
-部分模块级文档在模块的docs文件夹内，如 src/main/agent/docs
+部分模块级文档在模块的docs文件夹内，如 src/main/agent/docs、src/main/chat/docs。
+
+chat 模块的分支行为见 [分支逻辑](../../src/main/chat/docs/分支逻辑.md)，术语与命名约定见 [chat 模块术语与命名](chat-naming.md)。
 
 # 文档更新说明
 

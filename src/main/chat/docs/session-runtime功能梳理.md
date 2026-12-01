@@ -1,5 +1,7 @@
 # 会话组装与运行
 
+> 术语说明：本文的“会话”在 chat 领域指分支（Branch），`session` 是分支的内部别名；统一约定见 [chat 模块术语与命名](../../../../docs/references/chat-naming.md)。
+
 会话模块的职责是**组装多种智能体**（对话 agent、coding agent、data agent……），参考 pi：
 组装与运行分成两层，品类之间只差一份数据，不靠继承。
 

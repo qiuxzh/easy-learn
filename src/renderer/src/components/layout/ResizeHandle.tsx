@@ -35,16 +35,19 @@ export function ResizeHandle({
       onPointerDown={onResize}
       className={cn(
         'group relative shrink-0',
-        vertical ? 'w-1.5 cursor-col-resize' : 'h-1.5 cursor-row-resize',
+        vertical ? 'w-px cursor-col-resize' : 'h-px cursor-row-resize',
         className
       )}
     >
+      {/* 视觉上只占 1px，拖动热区用绝对定位向两侧扩展，避免在分栏边缘留出背景色缝隙 */}
+      <span
+        aria-hidden="true"
+        className={cn('absolute', vertical ? 'inset-y-0 -left-2 w-5' : 'inset-x-0 -top-2 h-5')}
+      />
       <span
         className={cn(
           'pointer-events-none absolute bg-stroke-3 transition-colors group-hover:bg-primary/50',
-          vertical
-            ? 'inset-y-0 left-1/2 w-px -translate-x-1/2'
-            : 'inset-x-0 top-1/2 h-px -translate-y-1/2'
+          vertical ? 'inset-y-0 left-0 w-px' : 'inset-x-0 top-0 h-px'
         )}
       />
       <span

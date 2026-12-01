@@ -1,7 +1,15 @@
 import { cn } from '@/lib/utils';
 import { useRef, useState } from 'react';
-import { Check, Code, Copy, GitBranch } from 'lucide-react';
+import { Check, Code, Copy, GitBranch, MessageSquarePlus } from 'lucide-react';
+import type { ForkBranchTarget } from '@shared/api/chat-api';
+import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 type CopyButtonProps = {
   text: string;
@@ -67,8 +75,8 @@ export type MessageToolbarProps = {
   rawMode?: boolean;
   /** 提供时渲染原文/渲染切换按钮 */
   onToggleRaw?: () => void;
-  /** 提供时渲染分支按钮：把会话从这条回复之后切成一个新会话 */
-  onFork?: () => void;
+  /** 提供时渲染分支按钮：选择在同一对话内分支或新建对话 */
+  onFork?: (target: ForkBranchTarget) => void;
 };
 
 function RawToggleButton({ rawMode, onToggle }: { rawMode: boolean; onToggle: () => void }) {
@@ -94,22 +102,36 @@ function RawToggleButton({ rawMode, onToggle }: { rawMode: boolean; onToggle: ()
   );
 }
 
-/** 从这条回复分出新会话。 */
-function ForkButton({ onFork }: { onFork: () => void }) {
+/** 从这条回复分出新分支或新对话。 */
+function ForkMenu({ onFork }: { onFork: (target: ForkBranchTarget) => void }) {
   return (
-    <IconButton
-      type="button"
-      label="从这条回复分支出新会话"
-      tabIndex={-1}
-      onClick={onFork}
-      onPointerDown={event => {
-        event.stopPropagation();
-      }}
-      onMouseDown={event => event.stopPropagation()}
-      className="opacity-50 transition-opacity hover:opacity-100 active:scale-[0.97]"
-    >
-      <GitBranch className="text-muted-foreground" />
-    </IconButton>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label="从这条回复分支"
+          tabIndex={-1}
+          onPointerDown={event => event.stopPropagation()}
+          onMouseDown={event => event.stopPropagation()}
+          className="opacity-50 transition-opacity hover:opacity-100 active:scale-[0.97]"
+        >
+          <GitBranch className="text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuItem onClick={() => onFork('same-chat')}>
+          <GitBranch />
+          在当前对话中创建分支
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onFork('new-chat')}>
+          <MessageSquarePlus />
+          从这轮新建对话
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -145,7 +167,7 @@ export function MessageToolbar({
       {timestamp && <span>{timestamp}</span>}
       {text && <CopyButton text={text} onCopied={onCopied} />}
       {text && onToggleRaw && <RawToggleButton rawMode={rawMode ?? false} onToggle={onToggleRaw} />}
-      {onFork && <ForkButton onFork={onFork} />}
+      {onFork && <ForkMenu onFork={onFork} />}
     </div>
   );
 }

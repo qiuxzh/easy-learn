@@ -8,6 +8,8 @@ export interface ChatRepo {
   findById(id: string): ChatEntity | undefined;
   /** 全部持久对话，按最近活跃倒序。 */
   listPersistent(): ChatEntity[];
+  /** 更新对话标题。 */
+  updateTitle(input: { id: string; title: string; now: number }): void;
   /** 切换当前查看的分支。 */
   updateActiveBranch(input: { id: string; activeBranchId: string | null; now: number }): void;
   /** 删除对话行；分支与事件的回收由调用方负责。 */

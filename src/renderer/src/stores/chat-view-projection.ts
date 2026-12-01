@@ -148,7 +148,8 @@ function closeTrace(
   status: 'completed' | 'aborted' | 'error',
   runId: string,
   startedAt: number,
-  endedAt: number
+  endedAt: number,
+  forkEventId: string
 ): void {
   const trace = currentTrace(view) ?? createTrace(runId, startedAt);
   if (!currentTrace(view)) {
@@ -158,6 +159,7 @@ function closeTrace(
   trace.status = status;
   trace.startedAt = startedAt;
   trace.endedAt = endedAt;
+  trace.forkEventId = forkEventId;
   view.runtime.isStreaming = false;
   view.runtime.activeRunId = undefined;
   view.runtime.streamingMessageId = undefined;
@@ -317,7 +319,7 @@ export function reduceLogEntry(view: ChatViewState, entry: SessionLogEntry): voi
   }
 
   if (entry.kind === 'run_end') {
-    closeTrace(view, entry.status, entry.runId, entry.startedAt, entry.endedAt);
+    closeTrace(view, entry.status, entry.runId, entry.startedAt, entry.endedAt, entry.id);
   }
 }
 

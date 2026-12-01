@@ -1,7 +1,6 @@
 import { Loader2, Sparkles } from 'lucide-react';
 import { TraceList } from '@/components/chat/message/TraceList';
-import type { ChatSession } from '@/hooks/use-chat';
-import { notifySessionsChanged } from '@/hooks/use-sessions';
+import type { ChatController } from '@/hooks/use-chat';
 
 /** 空状态里的起点示例：只作提示，不承担输入行为 */
 const DEFAULT_EXAMPLES = ['按第 3 章生成 5 张闪卡', '解释我选中的这段', '出一份 10 题自测'];
@@ -12,34 +11,32 @@ const GENERAL_EXAMPLES = ['用简单的话解释这个概念', '帮我把思路�
  * SideChat 与 ChatPage 共用，保证这三种状态与分支处理只有一份。
  */
 export function ChatMessages({
-  session,
+  chat,
   variant = 'default',
   forkable = true,
 }: {
-  session: ChatSession;
+  chat: ChatController;
   variant?: 'default' | 'general';
   forkable?: boolean;
 }) {
-  const { traces, preamble, chatStatus, activeSessionId, switchSession, isLoadingSession } =
-    session;
+  const { traces, preamble, chatStatus, activeSessionId, switchSession, isLoadingSession } = chat;
   const hasContent = traces.length > 0 || preamble.length > 0;
 
-  /** 分支出新会话后，让常驻的会话列表立刻多出一行 */
-  const handleForked = (sessionId: string) => {
-    notifySessionsChanged();
-    void switchSession(sessionId);
+  /** 分支创建后切到目标分支/对话；chat 列表由 fork 请求结果直接写回 store。 */
+  const handleForked = (branchId: string, chatId: string) => {
+    void switchSession(branchId, chatId);
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {isLoadingSession && <ChatSessionLoading />}
+      {isLoadingSession && <ChatLoading />}
       {!isLoadingSession && !hasContent && <ChatEmptyState variant={variant} />}
       {!isLoadingSession && hasContent && (
         <TraceList
           traces={traces}
           preamble={preamble}
           status={chatStatus}
-          sessionId={forkable ? activeSessionId : undefined}
+          branchId={forkable ? activeSessionId : undefined}
           onForked={handleForked}
         />
       )}
@@ -48,7 +45,7 @@ export function ChatMessages({
 }
 
 /** 切换会话时的占位：读库通常很快，这里只给一个安静的加载态 */
-function ChatSessionLoading() {
+function ChatLoading() {
   return (
     <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
       <Loader2 className="size-4 animate-spin" />

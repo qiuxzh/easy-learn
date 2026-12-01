@@ -41,6 +41,10 @@ function createFakeChatRepo(): ChatRepo & { rows: Map<string, ChatEntity> } {
     },
     findById: id => rows.get(id),
     listPersistent: () => [...rows.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+    updateTitle: input => {
+      const row = rows.get(input.id);
+      if (row) rows.set(input.id, { ...row, title: input.title, updatedAt: input.now });
+    },
     updateActiveBranch: input => {
       const row = rows.get(input.id);
       if (row) {
@@ -279,6 +283,25 @@ describe('ChatService chat / fork', () => {
     expect(branchRepo.findById(branchId)?.tipEventId).toBe(entryId);
   });
 
+  it('同 chat fork 省略标题时按当前分支数命名', () => {
+    const { service, chatRepo, branchRepo, store } = setup();
+    const { branchId, entryId } = seedChat(chatRepo, branchRepo, store);
+
+    const first = service.forkBranch({
+      sourceBranchId: branchId,
+      forkEventId: entryId,
+      target: 'same-chat',
+    });
+    const second = service.forkBranch({
+      sourceBranchId: branchId,
+      forkEventId: entryId,
+      target: 'same-chat',
+    });
+
+    expect(first.branch.title).toBe('分支2');
+    expect(second.branch.title).toBe('分支3');
+  });
+
   it('新建 chat 的 fork：共享分叉点，同时创建 chat 与 main branch', () => {
     const { service, chatRepo, branchRepo, store } = setup();
     const { chatId, branchId, entryId } = seedChat(chatRepo, branchRepo, store);
@@ -320,9 +343,34 @@ describe('ChatService chat / fork', () => {
       target: 'same-chat',
     });
 
-    await service.deleteSessionBranch({ sessionId: forked.branch.id });
+    await service.deleteBranch({ branchId: forked.branch.id });
 
     expect(chatRepo.findById(chatId)?.activeBranchId).toBe(branchId);
     expect(branchRepo.listByChat(chatId)).toHaveLength(1);
+  });
+
+  it('renameChat 更新对话标题', () => {
+    const { service, chatRepo, branchRepo, store } = setup();
+    const { chatId } = seedChat(chatRepo, branchRepo, store);
+
+    service.renameChat({ chatId, title: '新标题' });
+
+    expect(chatRepo.findById(chatId)?.title).toBe('新标题');
+  });
+
+  it('deleteChat 删除全部分支与对话', async () => {
+    const { service, chatRepo, branchRepo, store } = setup();
+    const { chatId, branchId, entryId } = seedChat(chatRepo, branchRepo, store);
+    service.forkBranch({
+      sourceBranchId: branchId,
+      forkEventId: entryId,
+      target: 'same-chat',
+    });
+
+    await service.deleteChat({ chatId });
+
+    expect(chatRepo.findById(chatId)).toBeUndefined();
+    expect(branchRepo.listByChat(chatId)).toEqual([]);
+    expect(service.listChats()).toEqual([]);
   });
 });

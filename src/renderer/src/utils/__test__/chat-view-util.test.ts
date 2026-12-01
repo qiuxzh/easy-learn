@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { UIPart } from '@/types/chat-view';
-import { splitAssistantParts } from '../chat-view-util';
+import type { ChatTrace, UIMessageAssistant, UIPart } from '@/types/chat-view';
+import { forkEntryIdOfTrace, splitAssistantParts } from '../chat-view-util';
 
 const text = (value: string): UIPart => ({ type: 'text', text: value });
 const reasoning = (value: string): UIPart => ({ type: 'reasoning', text: value });
@@ -9,6 +9,63 @@ const toolCall = (id: string): UIPart => ({
   toolCallId: id,
   toolName: 'read',
   input: '{}',
+});
+
+function assistant(id: string, status: UIMessageAssistant['status'] = 'done'): UIMessageAssistant {
+  return {
+    id,
+    kind: 'assistant',
+    timestamp: 0,
+    parts: [text('回答')],
+    status,
+  };
+}
+
+function trace(overrides: Partial<ChatTrace>): ChatTrace {
+  return {
+    id: 'run-1',
+    items: [],
+    status: 'completed',
+    ...overrides,
+  };
+}
+
+describe('forkEntryIdOfTrace', () => {
+  it('运行中的 trace 不可分叉，即使已经有完成的助手消息', () => {
+    const running = trace({
+      status: 'running',
+      items: [assistant('assistant-1')],
+    });
+
+    expect(forkEntryIdOfTrace(running)).toBeUndefined();
+  });
+
+  it('空 run 使用 run_end 记录作为分支点', () => {
+    const empty = trace({
+      status: 'completed',
+      forkEventId: 'run-end-1',
+    });
+
+    expect(forkEntryIdOfTrace(empty)).toBe('run-end-1');
+  });
+
+  it('中止 / 失败 run 也使用 run_end 记录', () => {
+    expect(forkEntryIdOfTrace(trace({ status: 'aborted', forkEventId: 'run-end-aborted' }))).toBe(
+      'run-end-aborted'
+    );
+    expect(forkEntryIdOfTrace(trace({ status: 'error', forkEventId: 'run-end-error' }))).toBe(
+      'run-end-error'
+    );
+  });
+
+  it('旧日志没有 run_end 时退回最后一条完成的助手消息', () => {
+    const legacy = trace({
+      status: 'completed',
+      items: [assistant('assistant-1'), assistant('assistant-2')],
+    });
+
+    expect(forkEntryIdOfTrace(legacy)).toBe('assistant-2');
+  });
 });
 
 describe('splitAssistantParts', () => {

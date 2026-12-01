@@ -12,7 +12,7 @@ import { useChat } from '@/hooks/use-chat';
  * 只能由调用方在展开时才渲染。
  */
 export const TempSideChat = memo(function TempSideChat({ onClose }: { onClose: () => void }) {
-  const session = useChat({ ephemeral: true });
+  const chat = useChat({ ephemeral: true });
 
   // Esc 关闭，但输入框里按 Esc 只是放弃输入，不能顺手销毁整个会话
   useEffect(() => {
@@ -35,13 +35,13 @@ export const TempSideChat = memo(function TempSideChat({ onClose }: { onClose: (
         </IconButton>
       </div>
 
-      <ChatMessages session={session} variant="general" forkable={false} />
+      <ChatMessages chat={chat} variant="general" forkable={false} />
       <div className="mx-auto w-full max-w-3xl shrink-0 px-4">
         <InputBar
           size="lg"
-          status={session.chatStatus}
-          onSend={session.sendMessage}
-          onStop={session.abortStream}
+          status={chat.chatStatus}
+          onSend={chat.sendMessage}
+          onStop={chat.abortStream}
         />
       </div>
     </div>

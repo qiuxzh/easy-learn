@@ -110,6 +110,8 @@ export interface ChatTrace {
   status: 'running' | 'completed' | 'aborted' | 'error' | 'interrupted';
   startedAt?: number;
   endedAt?: number;
+  /** run_end 日志记录 id，作为 trace 级分叉点；空 trace 也可能有。 */
+  forkEventId?: string;
 }
 
 /** 运行期临时状态。 */

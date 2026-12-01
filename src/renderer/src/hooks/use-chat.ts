@@ -1,21 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import type { StreamSendRequest, StreamSendResponse } from '@shared/api/chat-api';
 import type { ImageContent, ThinkingLevel } from '@shared/types/chat';
 import type { ChatTrace, UIMessage } from '@/types/chat-view';
 import type { ChatStatus } from '@/components/chat/message/utils';
-import { useSessionStore } from '@/stores/session-store';
-import { abortChatStream, sendChatMessage } from '@/stores/chat-requests';
-import { notifySessionsChanged } from '@/hooks/use-sessions';
+import { useChatStore } from '@/stores/chat-store';
+
+/** 发送一条消息：先乐观置运行态，失败时回滚。 */
+async function sendChatMessage(params: StreamSendRequest): Promise<StreamSendResponse> {
+  useChatStore.getState().beginRequest(params.branchId);
+  try {
+    return await window.api.sendMessage(params);
+  } catch (error) {
+    useChatStore.getState().rollbackRequest(params.branchId);
+    throw error;
+  }
+}
+
+/** 中止指定分支的运行；中止本身幂等，失败不向上抛。 */
+async function abortChatStream(branchId: string): Promise<void> {
+  try {
+    await window.api.streamAbort({ branchId });
+  } catch {
+    // 即使这次调用失败，运行也会自行走到收尾
+  }
+}
 
 /** 稳定的空数组引用，避免 zustand selector 每次返回新数组导致无限渲染 */
 const EMPTY_TRACES: ChatTrace[] = [];
 const EMPTY_PREAMBLE: UIMessage[] = [];
 
-/** 会话已被另一个对话界面占用时抛出：同一会话同一时刻只允许一处打开 */
-export class SessionOccupiedError extends Error {
+/** 分支已被另一个对话界面占用时抛出：同一分支同一时刻只允许一处打开 */
+export class BranchOccupiedError extends Error {
   constructor() {
-    super('该会话正在别处使用');
-    this.name = 'SessionOccupiedError';
+    super('该分支正在别处使用');
+    this.name = 'BranchOccupiedError';
   }
 }
 
@@ -27,12 +46,14 @@ export interface ChatOptions {
 
 /**
  * useChat：每个对话界面（SideChat / ChatPage / TempSideChat）独享一份聊天状态。
- * - activeSessionId 由前端生成：组件挂载即持有一个新会话 id
- * - messages / isStreaming 从 sessionStore 派生（订阅驱动）
- * - 组件卸载时自动 release 当前会话；临时会话额外删除库中的会话与 entry
+ * - activeSessionId 是当前分支 id；本项目中 session 与 branch 同义
+ * - messages / isStreaming 从 chatStore 派生（订阅驱动）
+ * - 组件卸载时自动 release 当前分支；临时分支额外删除库中的分支与 event
  */
 export function useChat({ ephemeral = false }: ChatOptions = {}) {
   const [activeSessionId, setActiveSessionId] = useState<string>(() => crypto.randomUUID());
+  /** 当前对话；新建会话尚未落库时为 null */
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
   /** 正在从库里载入要切换到的会话；期间消息区只显示加载态 */
   const [isLoadingSession, setIsLoadingSession] = useState(false);
 
@@ -43,7 +64,7 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
   }, [activeSessionId]);
 
   // 从 store 派生：聊天视图 / 分支状态
-  const view = useSessionStore(s => s.sessionsMap[activeSessionId]?.view);
+  const view = useChatStore(s => s.sessionsMap[activeSessionId]?.view);
   const traces = view?.traces ?? EMPTY_TRACES;
   const preamble = view?.preamble ?? EMPTY_PREAMBLE;
   const isStreaming = view?.runtime.isStreaming ?? false;
@@ -62,29 +83,32 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
     return () => {
       const currentId = activeRef.current;
       if (currentId) {
-        useSessionStore.getState().releaseSession(currentId);
+        useChatStore.getState().releaseSession(currentId);
       }
       if (!ephemeralRef.current) return;
       // 临时会话会在组件销毁时移除
-      useSessionStore.getState().removeSession(ephemeralSessionId);
+      useChatStore.getState().removeSession(ephemeralSessionId);
       // 首条消息之前库里没有会话行，删除对不存在的会话是空操作；失败时没有可提示的地方，残留行不影响列表
-      window.api.deleteSession({ sessionId: ephemeralSessionId }).catch((error: unknown) => {
+      window.api.deleteBranch({ branchId: ephemeralSessionId }).catch((error: unknown) => {
         console.error('[useChat] 临时会话删除失败:', error);
       });
     };
   }, []);
 
-  /** 切到指定会话。已被其它对话界面占用时抛 SessionOccupiedError */
-  const switchSession = useCallback(async (sessionId: string) => {
+  /** 切到指定分支。已被其它对话界面占用时抛 BranchOccupiedError */
+  const switchSession = useCallback(async (sessionId: string, chatId?: string) => {
     const oldId = activeRef.current;
-    if (oldId === sessionId) return;
+    if (oldId === sessionId) {
+      if (chatId) setActiveChatId(chatId);
+      return;
+    }
 
-    const store = useSessionStore.getState();
+    const store = useChatStore.getState();
 
     // 占用检查
     const target = store.sessionsMap[sessionId];
     if (target?.isOccupied) {
-      throw new SessionOccupiedError();
+      throw new BranchOccupiedError();
     }
 
     // 不在内存里时要读库：先亮加载态，读库期间消息区显示加载中而不是空白
@@ -95,28 +119,68 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
 
     try {
       if (needsLoad) {
-        await useSessionStore.getState().loadSession(sessionId);
-        if (!useSessionStore.getState().sessionsMap[sessionId]) {
+        await useChatStore.getState().loadSession(sessionId);
+        if (!useChatStore.getState().sessionsMap[sessionId]) {
           throw new Error('加载会话失败，请重试');
         }
       }
 
       // 加载成功后再占有，避免同一会话被多个对话界面同时打开
-      if (!useSessionStore.getState().claimSession(sessionId)) {
-        throw new SessionOccupiedError();
+      if (!useChatStore.getState().claimSession(sessionId)) {
+        throw new BranchOccupiedError();
       }
 
       // 新会话就绪后再释放旧会话：中途失败时仍停留在原来的会话上
       if (oldId) {
-        useSessionStore.getState().releaseSession(oldId);
+        useChatStore.getState().releaseSession(oldId);
       }
 
       setActiveSessionId(sessionId);
+      setActiveChatId(chatId ?? null);
     } finally {
       if (needsLoad) {
         setIsLoadingSession(false);
       }
     }
+  }, []);
+
+  /** 切到对话的当前分支；分支视图不在内存时从后端载入。 */
+  const switchChat = useCallback(async (chatId: string) => {
+    let chats = useChatStore.getState().chats;
+    let chat = chats.find(item => item.id === chatId);
+    if (!chat) {
+      await useChatStore.getState().loadChats();
+      chats = useChatStore.getState().chats;
+      chat = chats.find(item => item.id === chatId);
+    }
+    if (!chat) throw new Error('对话不存在');
+
+    const branchId = chat.activeBranchId ?? chat.branches[0]?.id;
+    if (!branchId) throw new Error('对话没有可用分支');
+
+    const oldId = activeRef.current;
+    if (oldId === branchId) {
+      setActiveChatId(chatId);
+      return;
+    }
+
+    const store = useChatStore.getState();
+    const target = store.sessionsMap[branchId];
+    if (target?.isOccupied) throw new BranchOccupiedError();
+
+    if (!target) {
+      await store.loadChat(chatId);
+    }
+
+    if (!useChatStore.getState().claimSession(branchId)) {
+      throw new BranchOccupiedError();
+    }
+
+    if (oldId) {
+      useChatStore.getState().releaseSession(oldId);
+    }
+    setActiveSessionId(branchId);
+    setActiveChatId(chatId);
   }, []);
 
   /**
@@ -131,22 +195,19 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
       resourceIds: string[];
       thinkingLevel: ThinkingLevel;
     }) => {
-      const currentView = useSessionStore.getState().sessionsMap[activeRef.current]?.view;
-      const isFirstMessage =
-        !currentView || (currentView.traces.length === 0 && currentView.preamble.length === 0);
-
       try {
-        await sendChatMessage({
-          sessionId: activeRef.current,
+        const result = await sendChatMessage({
+          branchId: activeRef.current,
           text: payload.content,
           images: payload.images,
           resourceIds: payload.resourceIds,
           thinkingLevel: payload.thinkingLevel,
           ephemeral,
         });
-        // 首条消息才会在库里建会话行，通知历史列表重新拉取；临时会话不进列表，没有可刷新的
-        if (isFirstMessage && !ephemeral) {
-          notifySessionsChanged();
+        // 首次发送新建对话时，用后端返回的最小信息插入列表。
+        if (result.createdChat) {
+          useChatStore.getState().upsertCreatedChat(result.createdChat);
+          setActiveChatId(result.createdChat.chatId);
         }
       } catch {
         toast.error('发送消息失败，请重试');
@@ -163,7 +224,7 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
   /** 开启新会话：当前会话已有记录时才换新的 id，空会话不重复新建 */
   const startNewSession = useCallback(() => {
     const oldId = activeRef.current;
-    const current = useSessionStore.getState().sessionsMap[oldId];
+    const current = useChatStore.getState().sessionsMap[oldId];
     const isEmpty =
       !current ||
       (current.view.traces.length === 0 &&
@@ -171,8 +232,9 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
         !current.view.runtime.isStreaming);
     if (isEmpty) return;
 
-    useSessionStore.getState().releaseSession(oldId);
+    useChatStore.getState().releaseSession(oldId);
     setActiveSessionId(crypto.randomUUID());
+    setActiveChatId(null);
   }, []);
 
   /**
@@ -182,9 +244,10 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
   const resetSession = useCallback(() => {
     const oldId = activeRef.current;
     if (oldId) {
-      useSessionStore.getState().releaseSession(oldId);
+      useChatStore.getState().releaseSession(oldId);
     }
     setActiveSessionId(crypto.randomUUID());
+    setActiveChatId(null);
   }, []);
 
   const chatStatus: ChatStatus = isStreaming ? 'streaming' : 'ready';
@@ -196,8 +259,10 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
     isStreaming,
     chatStatus,
     activeSessionId,
+    activeChatId, // 激活的session分支对应的chat对话
     isLoadingSession,
     switchSession,
+    switchChat,
     sendMessage,
     abortStream,
     startNewSession,
@@ -206,4 +271,4 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
 }
 
 /** 一个对话界面持有的会话接口；SideChat / ChatPage 与共用零件之间用它传状态，避免逐字段透传 */
-export type ChatSession = ReturnType<typeof useChat>;
+export type ChatController = ReturnType<typeof useChat>;

@@ -5,9 +5,9 @@ import { IconButton } from '@/components/ui/icon-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ChatMessages } from '@/components/chat/ChatMessages';
 import { InputBar } from '@/components/chat/InputBar';
-import { SessionSummaryList } from '@/components/chat/SessionSummaryList';
-import { useChat, type ChatSession } from '@/hooks/use-chat';
-import { useSessionActions } from '@/hooks/use-session-actions';
+import { ChatSummaryList } from '@/components/chat/ChatSummaryList';
+import { useChat, type ChatController } from '@/hooks/use-chat';
+import { useChatHistory } from '@/hooks/use-chat-history';
 
 /**
  * 预览页右栏的对话。
@@ -17,7 +17,7 @@ import { useSessionActions } from '@/hooks/use-session-actions';
  * 不复用 chat/SideChat：那一份额外带会话顶栏，和这里的头部布局合不来。
  */
 export const PreviewSideChat = memo(function PreviewSideChat({ onClose }: { onClose: () => void }) {
-  const session = useChat({});
+  const chat = useChat({});
   const [historyOpen, setHistoryOpen] = useState(false);
 
   return (
@@ -31,7 +31,7 @@ export const PreviewSideChat = memo(function PreviewSideChat({ onClose }: { onCl
             </Button>
           </PopoverTrigger>
           <PopoverContent align="start" side="bottom" className="w-80 p-0">
-            <HistoryPanel session={session} onClose={() => setHistoryOpen(false)} />
+            <HistoryPanel chat={chat} onClose={() => setHistoryOpen(false)} />
           </PopoverContent>
         </Popover>
 
@@ -42,7 +42,7 @@ export const PreviewSideChat = memo(function PreviewSideChat({ onClose }: { onCl
           className="ml-auto"
           onClick={() => {
             setHistoryOpen(false);
-            session.startNewSession();
+            chat.startNewSession();
           }}
         >
           <MessageSquarePlus />
@@ -52,13 +52,13 @@ export const PreviewSideChat = memo(function PreviewSideChat({ onClose }: { onCl
         </IconButton>
       </div>
 
-      <ChatMessages session={session} />
+      <ChatMessages chat={chat} />
       <div className="mx-auto w-full max-w-3xl shrink-0 px-4">
         <InputBar
           size="lg"
-          status={session.chatStatus}
-          onSend={session.sendMessage}
-          onStop={session.abortStream}
+          status={chat.chatStatus}
+          onSend={chat.sendMessage}
+          onStop={chat.abortStream}
         />
       </div>
     </div>
@@ -66,23 +66,29 @@ export const PreviewSideChat = memo(function PreviewSideChat({ onClose }: { onCl
 });
 
 /** 历史弹层内容：只有打开时才挂载 */
-function HistoryPanel({ session, onClose }: { session: ChatSession; onClose: () => void }) {
-  const history = useSessionActions(session);
+function HistoryPanel({ chat, onClose }: { chat: ChatController; onClose: () => void }) {
+  const history = useChatHistory(chat);
 
   return (
     <div>
       <div className="border-b border-stroke-3 px-4 py-3">
-        <h3 className="text-sm font-semibold">会话历史</h3>
+        <h3 className="text-sm font-semibold">对话历史</h3>
       </div>
-      <SessionSummaryList
+      <ChatSummaryList
         variant="popover"
-        sessions={history.sessions}
-        activeSessionId={session.activeSessionId}
-        onSelect={async sessionId => {
-          if (await history.select(sessionId)) onClose();
+        chats={history.chats}
+        activeChatId={chat.activeChatId}
+        activeBranchId={chat.activeSessionId}
+        onSelectChat={async chatId => {
+          if (await history.selectChat(chatId)) onClose();
         }}
-        onRename={history.rename}
-        onDelete={history.remove}
+        onSelectBranch={async (branchId, chatId) => {
+          if (await history.selectBranch(branchId, chatId)) onClose();
+        }}
+        onRenameChat={history.renameChat}
+        onDeleteChat={history.deleteChat}
+        onRenameBranch={history.renameBranch}
+        onDeleteBranch={history.deleteBranch}
       />
     </div>
   );

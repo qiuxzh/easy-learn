@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { cn } from '@/lib/utils';
-import { useForkSession } from '@/hooks/use-fork-session';
+import { useForkBranch } from '@/hooks/use-fork-branch';
 import type { ChatTrace, UIMessage, UIMessageUser } from '@/types/chat-view';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { UserMessage } from '../UserMessage';
@@ -23,10 +23,10 @@ export type TraceListProps = {
   className?: string;
   /** 是否启用用户消息图片的点击全屏预览 */
   enableImagePreview?: boolean;
-  /** 当前会话 id；提供后启用从某轮分支 */
-  sessionId?: string;
+  /** 当前分支 id；提供后启用从某轮分支 */
+  branchId?: string;
   /** 分支创建成功后的回调 */
-  onForked?: (sessionId: string) => void;
+  onForked?: (branchId: string, chatId: string) => void;
   /** 可替换的子组件插槽 */
   slots?: {
     UserMessage?: ComponentType<{
@@ -63,12 +63,12 @@ export const TraceList = memo(function TraceList({
   status,
   className,
   enableImagePreview = true,
-  sessionId,
+  branchId,
   onForked,
   slots,
   classNames,
 }: TraceListProps) {
-  const { requestFork, forkDialog } = useForkSession({ sessionId, onForked });
+  const { requestFork, forkDialog } = useForkBranch({ branchId, onForked });
   const viewportRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
 
@@ -204,7 +204,7 @@ export const TraceList = memo(function TraceList({
                     onToggleProcess={toggleProcess}
                     onCopy={markCopied}
                     onToggleRaw={toggleRaw}
-                    onFork={sessionId === undefined ? undefined : requestFork}
+                    onFork={branchId === undefined ? undefined : requestFork}
                     UserMessageComponent={CustomUserMessage ?? UserMessage}
                     enableImagePreview={enableImagePreview}
                     userClassName={classNames?.userMessage}

@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { useState } from 'react';
-import { GitBranch } from 'lucide-react';
+import { GitBranch, MessageSquarePlus } from 'lucide-react';
+import type { ForkBranchTarget } from '@shared/api/chat-api';
 import {
   Dialog,
   DialogContent,
@@ -12,7 +13,9 @@ import {
 import { Input } from '@/components/ui/input';
 
 /** 分支命名弹窗属性。 */
-interface ForkSessionDialogProps {
+interface ForkBranchDialogProps {
+  /** 在当前对话内建分支，还是新建对话。 */
+  target: ForkBranchTarget;
   /** 名称输入框的初始值。 */
   defaultTitle: string;
   /** 是否正在创建分支，为真时按钮置忙、禁止关闭。 */
@@ -28,12 +31,14 @@ interface ForkSessionDialogProps {
  * 由调用方在需要时挂载，因此名称初值直接取 defaultTitle，不需要额外的重置逻辑。
  * 名称删空时提交空串，由主进程按源会话标题自动命名。
  */
-export function ForkSessionDialog({
+export function ForkBranchDialog({
+  target,
   defaultTitle,
   pending,
   onOpenChange,
   onConfirm,
-}: ForkSessionDialogProps) {
+}: ForkBranchDialogProps) {
+  const isSameChat = target === 'same-chat';
   const [title, setTitle] = useState(defaultTitle);
 
   /** 提交：只把名称交出去，创建结果由调用方处理 */
@@ -46,12 +51,16 @@ export function ForkSessionDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>分支会话</DialogTitle>
-          <DialogDescription>基于当前回复创建新的会话。创建后自动切换到分支会话</DialogDescription>
+          <DialogTitle>{isSameChat ? '在当前对话中创建分支' : '从这轮新建对话'}</DialogTitle>
+          <DialogDescription>
+            {isSameChat
+              ? '基于这轮回复创建分支，和现有分支共享之前的历史。'
+              : '基于这轮回复创建一个新对话，原对话不受影响。'}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-2">
-          <p className="text-sm font-medium">会话名称</p>
+          <p className="text-sm font-medium">{isSameChat ? '分支名称' : '对话名称'}</p>
           <Input
             autoFocus
             value={title}
@@ -70,8 +79,8 @@ export function ForkSessionDialog({
             取消
           </Button>
           <Button onClick={handleSubmit} disabled={pending}>
-            <GitBranch />
-            {pending ? '创建中…' : '创建分支'}
+            {isSameChat ? <GitBranch /> : <MessageSquarePlus />}
+            {pending ? '创建中…' : isSameChat ? '创建分支' : '新建对话'}
           </Button>
         </DialogFooter>
       </DialogContent>

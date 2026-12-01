@@ -154,6 +154,7 @@ export class SessionRuntimePool {
     try {
       const now = this.now();
 
+      // 第一遍按空闲时长省内存：超时的一律回收，与池大小无关。
       for (const [branchId, entry] of this.entries) {
         if (this.canEvict(entry) && now - entry.lastUsedAt >= this.idleTtlMs) {
           await this.evict(branchId, entry);
@@ -162,6 +163,7 @@ export class SessionRuntimePool {
 
       if (this.entries.size <= this.maxRuntimes) return;
 
+      // 第二遍为守容量上限：只放宽「多久没用」，canEvict 的 pin / isIdle 仍不可越过。
       const candidates = [...this.entries.entries()]
         .filter(([, entry]) => this.canEvict(entry))
         .sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
@@ -176,7 +178,7 @@ export class SessionRuntimePool {
   }
 
   /**
-   * 给 RuntimeEntry 续约，延迟销毁时间
+   * 把一个已存在的 RuntimeEntry 交给调用方独占一段时间
    * @param entry
    * @private
    */

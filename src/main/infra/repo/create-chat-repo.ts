@@ -40,6 +40,14 @@ export function createChatRepo(handle: DbHandle): ChatRepo {
     listPersistent: () =>
       handle.db.select().from(chatTable).orderBy(desc(chatTable.updatedAt)).all().map(toChatEntity),
 
+    updateTitle: input => {
+      handle.db
+        .update(chatTable)
+        .set({ title: input.title, updatedAt: input.now })
+        .where(eq(chatTable.id, input.id))
+        .run();
+    },
+
     updateActiveBranch: input => {
       handle.db
         .update(chatTable)

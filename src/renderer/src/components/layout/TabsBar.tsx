@@ -132,10 +132,10 @@ export function TabsBar() {
       className="relative flex flex-1 items-center min-w-0 pl-4"
       style={{ WebkitAppRegion: 'drag' } as CSSProperties}
     >
-      {/* 底边线只覆盖标签条，避免压到左侧导航和右上角窗口控件 */}
+      {/* 底边线只覆盖标签条，让白色激活 Tab 与下方内容连成一体 */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 left-4 right-0 h-px bg-stroke-3"
+        className="pointer-events-none absolute right-0 bottom-0 left-4 h-px bg-stroke-3"
       />
       <div
         ref={stripRef}
@@ -244,11 +244,11 @@ function SortableTabItem({
               type="button"
               title={tab.pinned ? `${tab.title}（已固定）` : tab.title}
               className={cn(
-                'relative flex h-8 w-full cursor-pointer items-center gap-1.5 rounded-t-sm pl-2.5 text-body transition-colors select-none',
+                'relative flex h-8 w-full cursor-pointer items-center gap-1.5 pl-2.5 text-body transition-colors select-none',
                 tab.pinned ? 'pr-2.5' : 'pr-7',
                 active
-                  ? 'bg-background text-foreground'
-                  : 'text-muted-foreground hover:bg-hover-fill hover:text-foreground'
+                  ? 'rounded-t-sm bg-background text-foreground'
+                  : 'rounded-sm text-muted-foreground hover:bg-hover-fill hover:text-foreground'
               )}
               onClick={onActivate}
               {...attributes}

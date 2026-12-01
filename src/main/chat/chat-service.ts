@@ -3,17 +3,16 @@ import type { ThinkingLevel } from '@shared/types/chat';
 import type { ChatFeedEvent } from '@shared/types/chat/session';
 import type {
   ChatFeedPayload,
-  DeleteSessionRequest,
+  DeleteBranchRequest,
+  DeleteChatRequest,
   ForkBranchRequest,
   ForkBranchResult,
-  ForkSessionRequest,
-  ForkSessionResult,
+  OpenBranchRequest,
+  OpenBranchResult,
   OpenChatRequest,
   OpenChatResult,
-  OpenSessionRequest,
-  OpenSessionResult,
-  RenameSessionRequest,
-  SessionSummary,
+  RenameBranchRequest,
+  RenameChatRequest,
   StreamAbortRequest,
   StreamSendRequest,
   StreamSendResponse,
@@ -71,7 +70,7 @@ export interface ChatServiceDeps {
 }
 
 /**
- * 会话服务：前端与 agent 内核之间的唯一入口。
+ * 对话与分支服务：前端与 agent 内核之间的唯一入口。
  * 负责 chat / branch 的增删改查、运行时池管理，以及把内核事件转发给渲染层。
  */
 export class ChatService {
@@ -132,10 +131,34 @@ export class ChatService {
   }
 
   /**
-   * 分支摘要列表。保留给尚未切到 chat 列表的旧渲染层。
+   * 重命名对话。
+   *
+   * @throws DomainError 对话不存在
    */
-  listSessionBranchSummaries(): SessionSummary[] {
-    return this.branchRepo.listPersistent().map(row => this.toSummary(row));
+  renameChat(request: RenameChatRequest): void {
+    if (!this.chatRepo.findById(request.chatId)) throw new DomainError('对话不存在');
+    this.chatRepo.updateTitle({
+      id: request.chatId,
+      title: request.title,
+      now: this.now(),
+    });
+  }
+
+  /**
+   * 删除整个对话：逐条删除其分支，最后一条分支删除时对话行也会被清理。
+   *
+   * @throws DomainError 对话不存在
+   */
+  async deleteChat(request: DeleteChatRequest): Promise<void> {
+    if (!this.chatRepo.findById(request.chatId)) throw new DomainError('对话不存在');
+    const branches = this.branchRepo.listByChat(request.chatId);
+    if (branches.length === 0) {
+      this.chatRepo.delete(request.chatId);
+      return;
+    }
+    for (const branch of branches) {
+      await this.deleteBranch({ branchId: branch.id });
+    }
   }
 
   /**
@@ -175,17 +198,17 @@ export class ChatService {
    *
    * @throws DomainError 分支不存在
    */
-  openSessionBranch(request: OpenSessionRequest): OpenSessionResult {
-    const row = this.branchRepo.findById(request.sessionId);
-    if (!row) throw new DomainError('会话不存在');
+  openBranch(request: OpenBranchRequest): OpenBranchResult {
+    const row = this.branchRepo.findById(request.branchId);
+    if (!row) throw new DomainError('分支不存在');
 
-    const runtime = this.runtimes.get(request.sessionId);
+    const runtime = this.runtimes.get(request.branchId);
     // 上下文注入只给模型看，不进渲染层
     const entries = this.store
-      .load(request.sessionId)
+      .load(request.branchId)
       .entries.filter(entry => !(entry.kind === 'message' && entry.source?.kind === 'context'));
     return {
-      summary: this.toSummary(row),
+      branch: this.toBranchSummary(row),
       entries,
       run: {
         isRunning: runtime?.isStreaming ?? false,
@@ -199,20 +222,20 @@ export class ChatService {
    *
    * @throws DomainError 分支不存在
    */
-  renameSessionBranch(request: RenameSessionRequest): void {
-    if (!this.branchRepo.findById(request.sessionId)) throw new DomainError('会话不存在');
-    this.branchRepo.updateTitle({ id: request.sessionId, title: request.title });
+  renameBranch(request: RenameBranchRequest): void {
+    if (!this.branchRepo.findById(request.branchId)) throw new DomainError('分支不存在');
+    this.branchRepo.updateTitle({ id: request.branchId, title: request.title });
   }
 
   /**
    * 删除分支：先释放运行时，再删除分支并回收不可达事件。
    * 如果删除后对话已空，一并删除对话行；否则把 active branch 切到剩余分支。
    */
-  async deleteSessionBranch(request: DeleteSessionRequest): Promise<void> {
-    const branch = this.branchRepo.findById(request.sessionId);
-    await this.runtimes.disposeBranch(request.sessionId);
-    const { attachmentIds } = this.store.drop(request.sessionId);
-    this.branchChatIds.delete(request.sessionId);
+  async deleteBranch(request: DeleteBranchRequest): Promise<void> {
+    const branch = this.branchRepo.findById(request.branchId);
+    await this.runtimes.disposeBranch(request.branchId);
+    const { attachmentIds } = this.store.drop(request.branchId);
+    this.branchChatIds.delete(request.branchId);
     if (attachmentIds.length > 0) {
       await this.attachmentService.deleteAttachments(attachmentIds);
     }
@@ -224,7 +247,7 @@ export class ChatService {
       return;
     }
     const chat = this.chatRepo.findById(branch.chatId);
-    if (chat?.activeBranchId === request.sessionId) {
+    if (chat?.activeBranchId === request.branchId) {
       this.chatRepo.updateActiveBranch({
         id: branch.chatId,
         activeBranchId: remaining[0].id,
@@ -256,7 +279,8 @@ export class ChatService {
       const chat = this.chatRepo.findById(source.chatId);
       if (!chat) throw new DomainError('目标对话不存在');
 
-      const title = request.title?.trim() || `${source.title || '分支'} (分支)`;
+      const branchCount = this.branchRepo.listByChat(chat.id).length;
+      const title = request.title?.trim() || `分支${branchCount + 1}`;
       const branch = this.branchRepo.create({
         id: randomUUID(),
         chatId: chat.id,
@@ -298,23 +322,6 @@ export class ChatService {
   }
 
   /**
-   * 从某条消息分支出新会话。等价于 forkBranch 的 new-chat 模式。
-   *
-   * @throws DomainError 源分支不存在，或分叉点不在源分支上
-   */
-  forkSessionToNewChat(request: ForkSessionRequest): ForkSessionResult {
-    const result = this.forkBranch({
-      sourceBranchId: request.sessionId,
-      forkEventId: request.entryId,
-      target: 'new-chat',
-      title: request.title,
-    });
-    const branch = this.branchRepo.findById(result.branch.id);
-    if (!branch) throw new DomainError('分支会话创建失败');
-    return { summary: this.toSummary(branch) };
-  }
-
-  /**
    * 发送用户消息：补建分支行、取得（或建立）运行时、同步本次运行的设置后发起运行。
    * 立即返回，不等待运行结束；运行期的失败由内核转成事件发出。
    *
@@ -323,18 +330,18 @@ export class ChatService {
   async streamSend(request: StreamSendRequest): Promise<StreamSendResponse> {
     const thinkingLevel: ThinkingLevel = request.thinkingLevel ?? 'medium';
     // 首次组装要移动分支 tip，分支行必须先存在
-    this.ensureBranchRow(
-      request.sessionId,
+    const { chatId, created } = this.ensureBranchRow(
+      request.branchId,
       request.text,
       request.images?.length ?? 0,
       request.ephemeral
     );
 
     // acquire 会 pin 住 runtime，避免启动期间被空闲回收。
-    const { runtime, release } = await this.runtimes.acquire(request.sessionId);
+    const { runtime, release } = await this.runtimes.acquire(request.branchId);
     try {
       if (runtime.isStreaming) {
-        throw new DomainError('会话正在运行中，请等待本轮结束后再发送');
+        throw new DomainError('分支正在运行中，请等待本轮结束后再发送');
       }
 
       runtime.setThinkingLevel(thinkingLevel);
@@ -354,7 +361,20 @@ export class ChatService {
       throw error;
     }
 
-    return { sessionId: request.sessionId };
+    const chat = created && chatId ? this.chatRepo.findById(chatId) : undefined;
+    const branch = created ? this.branchRepo.findById(request.branchId) : undefined;
+    const createdChat =
+      chat && branch
+        ? {
+            chatId: chat.id,
+            title: chat.title,
+            activeBranchId: branch.id,
+            createdAt: chat.createdAt,
+            updatedAt: chat.updatedAt,
+            branch: this.toBranchSummary(branch),
+          }
+        : null;
+    return { branchId: request.branchId, chatId, createdChat };
   }
 
   /**
@@ -363,7 +383,7 @@ export class ChatService {
    * @returns 分支不在池中（本就没有运行）时为 false
    */
   async streamAbort(request: StreamAbortRequest): Promise<boolean> {
-    const runtime = this.runtimes.get(request.sessionId);
+    const runtime = this.runtimes.get(request.branchId);
     if (!runtime) return false;
     await runtime.abort();
     return true;
@@ -403,17 +423,6 @@ export class ChatService {
     return this.runtimes.status(branchId);
   }
 
-  /** 把分支行合成旧渲染层使用的 SessionSummary。 */
-  private toSummary(row: BranchEntity): SessionSummary {
-    return {
-      id: row.id,
-      title: row.title,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      isRunning: this.runtimes.status(row.id) === 'running',
-    };
-  }
-
   /**
    * 把分支事件推送给渲染层。
    * 所有分支事件都会推送，后端不感知前端当前打开了哪个分支。
@@ -422,7 +431,7 @@ export class ChatService {
     this.runtimes.touch(branchId);
     const chatId = this.chatIdOf(branchId);
     const payload: ChatFeedPayload = {
-      sessionId: branchId,
+      branchId,
       ...(chatId ? { chatId } : {}),
       feed,
     };
@@ -446,18 +455,27 @@ export class ChatService {
     text: string,
     imageCount: number,
     ephemeral = false
-  ): void {
+  ): { chatId: string | null; created: boolean } {
     const existing = this.branchRepo.findById(branchId);
     if (existing) {
       this.branchChatIds.set(branchId, existing.chatId);
-      return;
+      const now = this.now();
+      if (existing.chatId) {
+        // 发送新消息也要刷新对话的最近活跃时间与当前分支。
+        this.chatRepo.updateActiveBranch({
+          id: existing.chatId,
+          activeBranchId: branchId,
+          now,
+        });
+      }
+      return { chatId: existing.chatId, created: false };
     }
 
     const title = titleFromText(text) || (imageCount > 0 ? '[图片]' : '');
     if (ephemeral) {
       this.branchRepo.create({ id: branchId, title, kind: 'temp', now: this.now() });
       this.branchChatIds.set(branchId, null);
-      return;
+      return { chatId: null, created: false };
     }
 
     const chatId = randomUUID();
@@ -475,6 +493,7 @@ export class ChatService {
       now: this.now(),
     });
     this.branchChatIds.set(branchId, chatId);
+    return { chatId, created: true };
   }
 
   /** 由运行时池在首次 acquire 时调用；思考级别由 streamSend 在请求前设置。 */
