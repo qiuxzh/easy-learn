@@ -87,7 +87,12 @@ export function createResourceTools(deps: ResourceToolDeps): SessionTool[] {
         Type.String({ minLength: 1, description: '文件夹 id；省略时看资料库顶层' })
       ),
       query: Type.Optional(
-        Type.String({ minLength: 1, description: '按名称搜索；省略时浏览文件夹' })
+        Type.Array(Type.String({ minLength: 1 }), {
+          minItems: 1,
+          maxItems: 8,
+          description:
+            '按名称搜索的关键词列表，命中任一关键词即可（并集）；多个关键词各写一项，不要用空格拼成一个字符串——空格不会被当作分隔符，而是名称里要匹配的内容',
+        })
       ),
       format: Type.Optional(RESOURCE_FORMAT),
       recursive: Type.Optional(Type.Boolean({ description: '浏览时是否包含子文件夹，默认 false' })),

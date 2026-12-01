@@ -74,16 +74,26 @@ describe('LibraryService 资料列表', () => {
   it('按名称搜索时限定在指定文件夹的子树内', () => {
     const service = createService();
 
-    const all = service.listResources({ query: '笔记' });
+    const all = service.listResources({ query: ['笔记'] });
     expect(all.map(item => item.id)).toEqual(['md1']);
     expect(all[0].path).toBe('线性代数/第一章/笔记.md');
     expect(all[0].starred).toBe(true);
 
-    const scoped = service.listResources({ folderId: 'f2', query: '笔记' });
+    const scoped = service.listResources({ folderId: 'f2', query: ['笔记'] });
     expect(scoped.map(item => item.id)).toEqual(['md1']);
 
-    const outside = service.listResources({ folderId: 'f1', query: '说明' });
+    const outside = service.listResources({ folderId: 'f1', query: ['说明'] });
     expect(outside).toEqual([]);
+  });
+
+  it('多个关键词取并集，同一关键词重复时结果不重复', () => {
+    const service = createService();
+
+    const either = service.listResources({ query: ['笔记', '说明'] });
+    expect(either.map(item => item.id).sort()).toEqual(['md1', 'txt1']);
+
+    const repeated = service.listResources({ query: ['笔记', '笔记'] });
+    expect(repeated.map(item => item.id)).toEqual(['md1']);
   });
 
   it('指定 format 时只返回文件，不返回文件夹', () => {

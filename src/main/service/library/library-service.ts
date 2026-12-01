@@ -60,6 +60,12 @@ function normalizeName(rawName: string): string {
   return name;
 }
 
+/** 去掉空白关键词并去重：空关键词的 LIKE 模式会匹配全部。 */
+function normalizeKeywords(query: readonly string[] | undefined): string[] {
+  const keywords = (query ?? []).map(keyword => keyword.trim()).filter(Boolean);
+  return [...new Set(keywords)];
+}
+
 /** 清洗导入文件的原始文件名；清空后回落到默认名。 */
 function sanitizeImportedName(fileName: string): string {
   const cleaned = fileName.trim().replace(INVALID_NAME_CHARS, '_');
@@ -112,7 +118,8 @@ export interface ResourceListEntry {
 /** 资料列表的查询条件；分页由工具层处理。 */
 export interface ListResourcesInput {
   folderId?: string;
-  query?: string;
+  /** 名称关键词，命中任一即可；空数组与省略等价。 */
+  query?: string[];
   format?: ResourceFormat;
   recursive?: boolean;
 }
@@ -160,10 +167,11 @@ export class LibraryService {
    */
   listResources(input: ListResourcesInput = {}): ResourceListEntry[] {
     const folder = this.requireListFolder(input.folderId);
-    const query = input.query?.trim();
-    const matched = query
-      ? this.searchResources(query, folder, input.format)
-      : this.browseResources(folder, input.recursive === true, input.format);
+    const keywords = normalizeKeywords(input.query);
+    const matched =
+      keywords.length > 0
+        ? this.searchResources(keywords, folder, input.format)
+        : this.browseResources(folder, input.recursive === true, input.format);
 
     return this.toListEntries(matched);
   }
@@ -531,14 +539,23 @@ export class LibraryService {
     return folder;
   }
 
-  /** 按名称搜索；有 folder 时限定在它的子树内。 */
+  /**
+   * 按名称关键词检索；有 folder 时限定在它的子树内。
+   * 多个关键词取并集：各查一次再按 id 合并，命中任一即可。
+   */
   private searchResources(
-    query: string,
+    keywords: string[],
     folder: ResourceEntity | null,
     format: ResourceFormat | undefined
   ): ResourceEntity[] {
-    let matches = this.resourceRepo.searchByName(query);
+    const merged = new Map<string, ResourceEntity>();
+    for (const keyword of keywords) {
+      for (const item of this.resourceRepo.searchByName(keyword)) {
+        merged.set(item.id, item);
+      }
+    }
 
+    let matches = [...merged.values()];
     if (folder) {
       const scope = this.collectDescendantIds(folder.id);
       matches = matches.filter(item => scope.has(item.id));
