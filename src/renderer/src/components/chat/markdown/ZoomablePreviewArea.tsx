@@ -6,8 +6,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
-import { Maximize2, Minus, Plus, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Maximize2 } from 'lucide-react';
+import { PreviewToolbar } from '@/components/chat/markdown/PreviewToolbar';
 import { IconButton } from '@/components/ui/icon-button';
 import { cn } from '@/lib/utils';
 
@@ -20,7 +20,8 @@ const FALLBACK_CONTENT_HEIGHT = 320;
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 4;
-const ZOOM_STEP = 1.25;
+/** 工具条每次放大/缩小的倍率。 */
+export const ZOOM_STEP = 1.25;
 const WHEEL_ZOOM_SENSITIVITY = 0.0016;
 /** 判定「是否处于适应态」的容差：滚轮缩放后倍率是浮点数。 */
 const FIT_EPSILON = 0.001;
@@ -201,7 +202,6 @@ export function ZoomablePreviewArea({
   const available = useMemo(() => resolveAvailableSize(viewport, inset), [viewport, inset]);
   const shownView = limitView(view, fit, content, available);
   const scale = fit * shownView.zoom;
-  const isFitted = Math.abs(shownView.zoom - 1) < FIT_EPSILON;
   const canPan =
     available !== null &&
     (content.width * scale - available.width > 1 || content.height * scale - available.height > 1);
@@ -469,52 +469,17 @@ export function ZoomablePreviewArea({
         </IconButton>
       )}
 
-      {/* 控件只压在画布上，不参与内容布局；内联在适应态下淡出，全屏（带关闭键）则常显，否则关闭入口会藏起来 */}
-      <div
-        className={cn(
-          'absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-0.5 rounded-full bg-card p-0.5 shadow-panel transition-opacity',
-          isFitted && !onClose
-            ? 'pointer-events-none opacity-0 group-hover/preview:pointer-events-auto group-hover/preview:opacity-100 group-focus-within/preview:pointer-events-auto group-focus-within/preview:opacity-100'
-            : 'opacity-100'
-        )}
-        role="toolbar"
-        aria-label="预览工具"
-      >
-        <IconButton
-          size="xs"
-          label="缩小"
-          disabled={shownView.zoom <= minZoom}
-          onClick={() => adjustZoom(1 / ZOOM_STEP)}
-        >
-          <Minus />
-        </IconButton>
-        <span className="min-w-9 text-center text-xs tabular-nums text-ink-secondary">
-          {Math.round(shownView.zoom * 100)}%
-        </span>
-        <IconButton
-          size="xs"
-          label="放大"
-          disabled={shownView.zoom >= MAX_ZOOM}
-          onClick={() => adjustZoom(ZOOM_STEP)}
-        >
-          <Plus />
-        </IconButton>
-        <span aria-hidden className="mx-0.5 h-4 w-px bg-stroke-4" />
-        <Button variant="ghost" size="xs" onClick={resetToFit}>
-          适应
-        </Button>
-        <Button variant="ghost" size="xs" onClick={resetToActualSize}>
-          1:1
-        </Button>
-        {onClose && (
-          <>
-            <span aria-hidden className="mx-0.5 h-4 w-px bg-stroke-4" />
-            <IconButton size="xs" label="关闭预览" onClick={onClose}>
-              <X />
-            </IconButton>
-          </>
-        )}
-      </div>
+      {/* 控件只压在画布上，不参与内容布局 */}
+      <PreviewToolbar
+        zoom={shownView.zoom}
+        canZoomOut={shownView.zoom > minZoom}
+        canZoomIn={shownView.zoom < MAX_ZOOM}
+        onZoomOut={() => adjustZoom(1 / ZOOM_STEP)}
+        onZoomIn={() => adjustZoom(ZOOM_STEP)}
+        onFit={resetToFit}
+        onActualSize={resetToActualSize}
+        onClose={onClose}
+      />
     </div>
   );
 }

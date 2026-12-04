@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, Loader2, Maximize2, TriangleAlert, X } from 'lucide-react';
+import { Copy, Loader2, Maximize2, TriangleAlert } from 'lucide-react';
 import type { Markmap as MarkmapView } from 'markmap-view';
 import type { Transformer as MarkmapTransformer } from 'markmap-lib/no-plugins';
 import { toast } from 'sonner';
 import type { CustomRendererProps } from 'streamdown';
 import { PreviewDialog } from '@/components/chat/PreviewDialog';
-import { DEFAULT_PREVIEW_HEIGHT } from '@/components/chat/markdown/ZoomablePreviewArea';
+import { PreviewToolbar } from '@/components/chat/markdown/PreviewToolbar';
+import { DEFAULT_PREVIEW_HEIGHT, ZOOM_STEP } from '@/components/chat/markdown/ZoomablePreviewArea';
 import { copySvgImageToClipboard } from '@/components/chat/markdown/svg-utils';
-import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
 import { cn } from '@/lib/utils';
@@ -41,15 +41,22 @@ function loadMarkmapModules(): Promise<MarkmapModules> {
  * 与 ReadAny 的用法一致——不在外层再做一次缩放，避免两个视口互相打架。
  * duration 0：不要入场/更新动画，数据一到就直接落定。
  * pan 关闭：库的 pan 也挂在 wheel 上，会和滚轮缩放叠在一起抢事件。
+ * maxInitialScale 显式写出：工具条按它把实例缩放换算成百分比，库默认值变了也不会静默换口径。
  */
 const MARKMAP_OPTIONS = {
   autoFit: true,
   fitRatio: 0.8,
+  maxInitialScale: 2,
   duration: 0,
   maxWidth: 300,
   paddingX: 16,
   pan: false,
 };
+
+/** d3 按 2 的幂把滚轮步长换算成缩放，0.0023 与内联预览的指数灵敏度（0.0016）等效。 */
+const WHEEL_ZOOM_SENSITIVITY = 0.0023;
+/** 单次滚轮步长上限：快速滑动不会一步跨过好几级。 */
+const MAX_WHEEL_DELTA = 0.35;
 
 /**
  * 内联预览里只允许 Ctrl/⌘ + 滚轮缩放，普通滚轮交还给聊天区滚动。
@@ -68,7 +75,60 @@ function gateWheelZoom(instance: MarkmapView): void {
 }
 
 /**
- * 支持源码、预览、全屏查看与复制的 markmap 代码块。
+ * 压住滚轮步长：d3 默认把按住 Ctrl 的滚轮再放大十倍，一档就能跨过数级缩放。
+ * 行/页滚动的 deltaY 单位与像素不同，先折算成像素再套灵敏度。
+ */
+function tameWheelZoom(instance: MarkmapView): void {
+  instance.zoom.wheelDelta((event: WheelEvent) => {
+    let deltaY = event.deltaY;
+
+    if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+      deltaY *= 33;
+    } else if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+      deltaY *= 100;
+    }
+
+    const delta = -deltaY * WHEEL_ZOOM_SENSITIVITY;
+
+    return Math.max(-MAX_WHEEL_DELTA, Math.min(MAX_WHEEL_DELTA, delta));
+  });
+}
+
+/**
+ * 适应态对应的缩放：与库的 fit 取同一组输入（内容包围盒、fitRatio、maxInitialScale），
+ * 工具条的百分比据此换算。
+ */
+function resolveFitScale(svg: SVGSVGElement, instance: MarkmapView): number {
+  const { width, height } = svg.getBoundingClientRect();
+  const { x1, y1, x2, y2 } = instance.state.rect;
+  const contentWidth = Math.max(x2 - x1, 1);
+  const contentHeight = Math.max(y2 - y1, 1);
+
+  return Math.min(
+    (width / contentWidth) * MARKMAP_OPTIONS.fitRatio,
+    (height / contentHeight) * MARKMAP_OPTIONS.fitRatio,
+    MARKMAP_OPTIONS.maxInitialScale
+  );
+}
+
+/**
+ * 相对适应态的缩放倍率：视口不可见或还没应用过变换时按适应态处理。
+ * d3 把当前变换缓存在节点上，库没有导出读取方法，只能从 __zoom 取。
+ */
+function resolveZoomRatio(svg: SVGSVGElement, instance: MarkmapView): number {
+  const fitScale = resolveFitScale(svg, instance);
+
+  if (!Number.isFinite(fitScale) || fitScale <= 0) {
+    return 1;
+  }
+
+  const zoomed = svg as SVGSVGElement & { __zoom?: { k?: number } };
+
+  return (zoomed.__zoom?.k ?? 1) / fitScale;
+}
+
+/**
+ * 支持源码、预览、缩放、全屏查看与复制的 markmap 代码块。
  * AI 直接写 markdown 大纲（标题或嵌套列表），前端用 markmap 实例渲染。
  */
 export function MarkmapBlock({ code, isIncomplete, language }: CustomRendererProps) {
@@ -76,6 +136,9 @@ export function MarkmapBlock({ code, isIncomplete, language }: CustomRendererPro
   const [isExpanded, setIsExpanded] = useState(false);
   /** 只记录已完成的渲染结果；当前 code 没有结果就是渲染中，避免在 effect 里同步 setState */
   const [rendered, setRendered] = useState<{ code: string; error?: string } | null>(null);
+  /** 相对适应态的缩放倍率，只用于工具条读数 */
+  const [inlineZoom, setInlineZoom] = useState(1);
+  const [fullscreenZoom, setFullscreenZoom] = useState(1);
 
   const inlineSvgRef = useRef<SVGSVGElement>(null);
   const fullscreenSvgRef = useRef<SVGSVGElement>(null);
@@ -98,10 +161,14 @@ export function MarkmapBlock({ code, isIncomplete, language }: CustomRendererPro
       .then(({ Transformer, Markmap }) => {
         if (isCancelled || !inlineSvgRef.current) return null;
 
-        const instance =
-          inlineInstanceRef.current ?? new Markmap(inlineSvgRef.current, { ...MARKMAP_OPTIONS });
+        const svg = inlineSvgRef.current;
+        const instance = inlineInstanceRef.current ?? new Markmap(svg, { ...MARKMAP_OPTIONS });
         if (!inlineInstanceRef.current) {
           gateWheelZoom(instance);
+          tameWheelZoom(instance);
+          instance.zoom.on('zoom.markmap-block', () => {
+            setInlineZoom(resolveZoomRatio(svg, instance));
+          });
         }
         inlineInstanceRef.current = instance;
 
@@ -149,13 +216,28 @@ export function MarkmapBlock({ code, isIncomplete, language }: CustomRendererPro
       void loadMarkmapModules().then(({ Transformer, Markmap }) => {
         if (isCancelled || !fullscreenSvgRef.current) return;
 
-        const instance = new Markmap(fullscreenSvgRef.current, { ...MARKMAP_OPTIONS });
+        const svg = fullscreenSvgRef.current;
+        const instance = new Markmap(svg, { ...MARKMAP_OPTIONS });
         fullscreenInstanceRef.current = instance;
+
+        tameWheelZoom(instance);
+        instance.zoom.on('zoom.markmap-block', () => {
+          setFullscreenZoom(resolveZoomRatio(svg, instance));
+        });
 
         const { root } = new Transformer().transform(code);
         void instance.setData(root).then(() => {
           if (isCancelled || !fullscreenSvgRef.current) return;
           fullscreenSvgRef.current.style.setProperty('--markmap-text-color', 'currentColor');
+
+          // 浮层入场是 transform 缩放，库在动画中量到的矩形偏小；等动画结束再按最终尺寸适应一次
+          const dialog = svg.closest('[role="dialog"]');
+          const enterAnimations = dialog?.getAnimations() ?? [];
+
+          void Promise.allSettled(enterAnimations.map(animation => animation.finished)).then(() => {
+            if (isCancelled) return;
+            void instance.fit();
+          });
         });
       });
     });
@@ -219,17 +301,6 @@ export function MarkmapBlock({ code, isIncomplete, language }: CustomRendererPro
             ]}
           />
 
-          {viewMode === 'preview' ? (
-            <IconButton
-              type="button"
-              label="全屏查看"
-              disabled={!isRendered || isIncomplete}
-              onClick={() => setIsExpanded(true)}
-            >
-              <Maximize2 />
-            </IconButton>
-          ) : null}
-
           {viewMode === 'source' ? (
             <IconButton type="button" label="复制源码" onClick={() => void handleCopySource()}>
               <Copy />
@@ -267,7 +338,7 @@ export function MarkmapBlock({ code, isIncomplete, language }: CustomRendererPro
       ) : (
         // 预览容器常驻：切到源码只隐藏，切回来复用同一实例与同一视口
         <div
-          className={cn('relative bg-background', viewMode === 'source' && 'hidden')}
+          className={cn('group/preview relative bg-background', viewMode === 'source' && 'hidden')}
           style={{ height: DEFAULT_PREVIEW_HEIGHT }}
         >
           <svg ref={inlineSvgRef} className="h-full w-full" />
@@ -287,6 +358,26 @@ export function MarkmapBlock({ code, isIncomplete, language }: CustomRendererPro
               正在渲染 markmap
             </div>
           ) : null}
+
+          {isRendered ? (
+            <>
+              <IconButton
+                variant="floating"
+                size="sm"
+                label="放大预览"
+                onClick={() => setIsExpanded(true)}
+                className="absolute top-2 right-2 z-10 rounded-full"
+              >
+                <Maximize2 />
+              </IconButton>
+              <PreviewToolbar
+                zoom={inlineZoom}
+                onZoomOut={() => void inlineInstanceRef.current?.rescale(1 / ZOOM_STEP)}
+                onZoomIn={() => void inlineInstanceRef.current?.rescale(ZOOM_STEP)}
+                onFit={() => void inlineInstanceRef.current?.fit()}
+              />
+            </>
+          ) : null}
         </div>
       )}
 
@@ -294,19 +385,13 @@ export function MarkmapBlock({ code, isIncomplete, language }: CustomRendererPro
         <div className="relative h-dvh w-screen bg-background">
           <svg ref={fullscreenSvgRef} className="h-full w-full" />
 
-          <div className="absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-0.5 rounded-full bg-card p-0.5 shadow-panel">
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => void fullscreenInstanceRef.current?.fit()}
-            >
-              适应
-            </Button>
-            <span aria-hidden className="mx-0.5 h-4 w-px bg-stroke-4" />
-            <IconButton size="xs" label="关闭预览" onClick={() => setIsExpanded(false)}>
-              <X />
-            </IconButton>
-          </div>
+          <PreviewToolbar
+            zoom={fullscreenZoom}
+            onZoomOut={() => void fullscreenInstanceRef.current?.rescale(1 / ZOOM_STEP)}
+            onZoomIn={() => void fullscreenInstanceRef.current?.rescale(ZOOM_STEP)}
+            onFit={() => void fullscreenInstanceRef.current?.fit()}
+            onClose={() => setIsExpanded(false)}
+          />
         </div>
       </PreviewDialog>
     </div>

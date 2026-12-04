@@ -18,7 +18,9 @@ export const TempSideChat = memo(function TempSideChat({ onClose }: { onClose: (
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      const target = event.target as HTMLElement | null;
+      // 浮层（全屏预览、对话框）已在 document 捕获阶段关闭自己并 preventDefault，事件仍会冒泡到这里
+      if (event.defaultPrevented) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
       if (target?.closest('input, textarea, [contenteditable="true"]')) return;
       onClose();
     };
