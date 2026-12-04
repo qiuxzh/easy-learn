@@ -39,10 +39,12 @@ export function ResizeHandle({
         className
       )}
     >
-      {/* 视觉上只占 1px，拖动热区用绝对定位向两侧扩展，避免在分栏边缘留出背景色缝隙 */}
+      {/* 视觉上只占 1px，热区整体向右侧扩展，绝不越过分隔线。
+          左分栏的滚动条（--scrollbar-size: 8px）正好贴在分栏边缘，热区一旦压过去，
+          鼠标停在滚动条上就只认 resize，滚动条彻底点不动。右侧是相邻面板的留白，压过去没有代价。 */}
       <span
         aria-hidden="true"
-        className={cn('absolute', vertical ? 'inset-y-0 -left-2 w-5' : 'inset-x-0 -top-2 h-5')}
+        className={cn('absolute', vertical ? 'inset-y-0 left-0 w-2' : 'inset-x-0 top-0 h-2')}
       />
       <span
         className={cn(
