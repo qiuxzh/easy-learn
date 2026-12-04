@@ -10,7 +10,6 @@ import {
   buildContextEntries,
   buildSessionContext,
   buildSessionProjection,
-  compactionSummaryMessage,
   getLatestCompaction,
   sessionLogEntryToContextMessages,
 } from '../session-manager';
@@ -59,9 +58,12 @@ function compactedEvents(): SessionLogEntry[] {
 }
 
 describe('SessionManager 投影', () => {
-  it('压缩摘要不进入 messages，保留区从 firstKeptEventId 开始', () => {
+  it('压缩摘要作为普通用户消息排在最前，随后是保留区', () => {
     const projection = buildSessionProjection(compactedEvents());
-    expect(projection.messages).toEqual([assistantMessage]);
+    expect(projection.messages).toEqual([
+      { role: 'user', content: '摘要', timestamp: 4 },
+      assistantMessage,
+    ]);
     expect(projection.compaction?.summary).toBe('摘要');
   });
 
@@ -90,23 +92,32 @@ describe('SessionManager 投影', () => {
     expect(context.model).toEqual({ provider: 'deepseek', modelId: 'deepseek-chat' });
   });
 
-  it('过滤 source.kind=context 的消息，不进入模型上下文', () => {
+  it('上下文消息参与回放，重开后的内核历史与日志一致', () => {
+    const contextMessage: AgentMessage = {
+      role: 'context',
+      name: 'resource-binding',
+      content: '绑定了资料',
+      timestamp: 2,
+    };
     const events: SessionLogEntry[] = [
       messageEvent('u1', userMessage, 1, { kind: 'user' }),
-      messageEvent('ctx1', userMessage, 2, { kind: 'context' }),
+      messageEvent('ctx1', contextMessage, 2, { kind: 'context' }),
       messageEvent('a1', assistantMessage, 3),
     ];
-    expect(buildSessionProjection(events).messages).toEqual([userMessage, assistantMessage]);
+    expect(buildSessionProjection(events).messages).toEqual([
+      userMessage,
+      contextMessage,
+      assistantMessage,
+    ]);
   });
 
   it('取最后一条压缩标记', () => {
     expect(getLatestCompaction(compactedEvents())?.id).toBe('c1');
   });
 
-  it('压缩摘要消息使用压缩事件的时间戳', () => {
-    const compaction = getLatestCompaction(compactedEvents());
-    expect(compaction).not.toBeNull();
-    expect(compactionSummaryMessage(compaction!)).toEqual({
+  it('压缩摘要使用压缩事件的时间戳，且不带任何外壳', () => {
+    const projection = buildSessionProjection(compactedEvents());
+    expect(projection.messages[0]).toEqual({
       role: 'user',
       content: '摘要',
       timestamp: 4,

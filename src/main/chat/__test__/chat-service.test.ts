@@ -8,7 +8,8 @@ import type { SessionLogEntry } from '@shared/types/chat/session';
 import type { ModelConfig } from '@main/contracts/model-config';
 import type { UiEvent, UiEventPublisher } from '@main/contracts/ui-event-publisher';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
-import { ChatService } from '../chat-service';
+import type { ImageContent } from '@shared/types/chat';
+import { assertSendable, ChatService } from '../chat-service';
 
 const NOW = 1_700_000_000_000;
 
@@ -231,10 +232,28 @@ function setup(events: UiEvent[] = []) {
     modelConfig,
     events: publisher,
     definition,
+    libraryService: { getResourceBriefs: () => [] },
     now: () => NOW,
   });
   return { service, chatRepo, branchRepo, store };
 }
+
+const image: ImageContent = { type: 'image', attachmentId: 'attachment-1' };
+
+describe('assertSendable', () => {
+  it('纯图片可以发送', () => {
+    expect(() => assertSendable({ text: '', images: [image] })).not.toThrow();
+  });
+
+  it('纯文字可以发送', () => {
+    expect(() => assertSendable({ text: '你好' })).not.toThrow();
+  });
+
+  it('没有正文也没有图片时拒绝，资料引用不能单独成条', () => {
+    expect(() => assertSendable({ text: '   ' })).toThrow('消息内容不能为空');
+    expect(() => assertSendable({ text: '', images: [] })).toThrow('消息内容不能为空');
+  });
+});
 
 describe('ChatService chat / fork', () => {
   it('listChats 返回 chat、分支和 idle 状态', () => {

@@ -43,6 +43,9 @@ const INVALID_NAME_CHARS = /[\\/:*?"<>|]/g;
 const DEFAULT_PAGE_SIZE = 200;
 const MAX_PAGE_SIZE = 500;
 
+/** 资料简介里带出的文件夹第一层文件上限。 */
+const MAX_BRIEF_CHILDREN = 20;
+
 /** 把调用方传入的条数限制在合法区间。 */
 function clampLimit(value: number | undefined, fallback: number, max: number): number {
   if (value === undefined) return fallback;
@@ -115,6 +118,24 @@ export interface ResourceListEntry {
   starred: boolean;
 }
 
+/**
+ * 资料简介：上下文消息的正文与界面展示共用同一份数据。
+ *
+ * 与 `ResourceListEntry` 的区别是带文件夹的第一层文件，且路径是名称路径而不是查询路径。
+ */
+export interface ResourceBrief {
+  id: string;
+  name: string;
+  kind: 'folder' | 'file';
+  format: ResourceFormat | null;
+  /** 从顶层到自身的名称路径，用 / 连接。 */
+  path: string;
+  /** 文件夹的第一层文件，最多 `MAX_BRIEF_CHILDREN` 条；文件为 undefined。 */
+  children?: { id: string; name: string; format: ResourceFormat | null }[];
+  /** 文件夹第一层文件超出 `children` 的数量。 */
+  moreChildren?: number;
+}
+
 /** 资料列表的查询条件；分页由工具层处理。 */
 export interface ListResourcesInput {
   folderId?: string;
@@ -174,6 +195,26 @@ export class LibraryService {
         : this.browseResources(folder, input.recursive === true, input.format);
 
     return this.toListEntries(matched);
+  }
+
+  /**
+   * 按 id 批量取资料简介，供上下文消息与界面展示使用。
+   *
+   * 保持入参顺序；已删除或不存在的 id 直接跳过，不抛错——调用方拿到的是"当前还存在的资料"。
+   *
+   * @param ids 资料 id，允许重复
+   * @returns 存在的资料简介
+   */
+  getResourceBriefs(ids: readonly string[]): ResourceBrief[] {
+    const entities = [...new Set(ids)]
+      .map(id => this.resourceRepo.findById(id))
+      .filter((entity): entity is ResourceEntity => entity !== undefined);
+    if (entities.length === 0) return [];
+
+    const paths = this.buildPaths(entities);
+    return entities.map(entity =>
+      this.toResourceBrief(entity, paths.get(entity.id) ?? entity.name)
+    );
   }
 
   /**
@@ -636,6 +677,29 @@ export class LibraryService {
         starred: dto.starred,
       };
     });
+  }
+
+  /** 把一行映射成资料简介，文件夹附带第一层文件。 */
+  private toResourceBrief(entity: ResourceEntity, path: string): ResourceBrief {
+    const brief: ResourceBrief = {
+      id: entity.id,
+      name: entity.name,
+      kind: entity.kind,
+      format: entity.format,
+      path,
+    };
+    if (entity.kind !== 'folder') return brief;
+
+    const files = this.resourceRepo.listChildren(entity.id).filter(child => child.kind === 'file');
+    brief.children = files.slice(0, MAX_BRIEF_CHILDREN).map(child => ({
+      id: child.id,
+      name: child.name,
+      format: child.format,
+    }));
+    if (files.length > MAX_BRIEF_CHILDREN) {
+      brief.moreChildren = files.length - MAX_BRIEF_CHILDREN;
+    }
+    return brief;
   }
 
   /** 为一批行计算从顶层到自己的路径；祖先名在同一次调用内缓存。 */

@@ -265,13 +265,13 @@ export const InputBar = memo(function InputBar({
     }
   }, [isImporting]);
 
+  /** 资料只是附加说明，没有正文就无从作答；纯图片消息仍然可以发送 */
+  const canSend = input.trim().length > 0 || (images.length > 0 && resources.length === 0);
+
   const handleSubmit = useCallback(() => {
-    const trimmed = input.trim();
-    if ((!trimmed && images.length === 0 && resources.length === 0) || isStreaming) return;
-    // 导入尚未结束：chips 还没落定，这时候发出去会漏掉刚导入的资料
-    if (isImporting) return;
+    if (!canSend || isStreaming || isImporting) return;
     onSend({
-      content: trimmed,
+      content: input.trim(),
       images,
       resourceIds: resources.map(resource => resource.id),
       thinkingLevel,
@@ -279,7 +279,7 @@ export const InputBar = memo(function InputBar({
     setInput('');
     setImages([]);
     setResources([]);
-  }, [input, images, resources, isStreaming, isImporting, onSend, thinkingLevel]);
+  }, [canSend, input, images, resources, isStreaming, isImporting, onSend, thinkingLevel]);
 
   const handleKeyDown = useCallback(
     (e: ReactKeyboardEvent) => {
@@ -317,13 +317,12 @@ export const InputBar = memo(function InputBar({
     localStorage.setItem('thinkingMode', thinkingLevel);
   }, [thinkingLevel]);
 
-  const hasContent = input.trim().length > 0 || images.length > 0 || resources.length > 0;
   const sizeStyle = INPUT_SIZE_STYLE[size];
 
   const handleSendButtonClick = useCallback(() => {
     if (isStreaming) onStop();
-    else if (hasContent) handleSubmit();
-  }, [isStreaming, onStop, hasContent, handleSubmit]);
+    else if (canSend) handleSubmit();
+  }, [isStreaming, onStop, canSend, handleSubmit]);
 
   return (
     <div className="shrink-0 px-3 pb-3">
@@ -441,10 +440,7 @@ export const InputBar = memo(function InputBar({
                   <span className="min-w-0 flex-1">导入文件…</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => setPickerOpen(true)}
-                  className="cursor-pointer"
-                >
+                <DropdownMenuItem onSelect={() => setPickerOpen(true)} className="cursor-pointer">
                   <Library />
                   <span className="min-w-0 flex-1">选择资料…</span>
                   {resources.length > 0 && (
@@ -465,7 +461,7 @@ export const InputBar = memo(function InputBar({
             aria-label={isStreaming ? '停止生成' : '发送'}
             className="cursor-pointer bg-transparent border-0 p-0"
           >
-            <SendButton state={isStreaming ? 'streaming' : hasContent ? 'typing' : 'idle'} />
+            <SendButton state={isStreaming ? 'streaming' : canSend ? 'typing' : 'idle'} />
           </button>
         </div>
 

@@ -62,6 +62,13 @@ function getSessionContextSettings(entries: SessionLogEntry[]): Pick<SessionCont
   return { model };
 }
 
+/** 由消息角色推导日志来源：只有人类输入与上下文有来源语义。 */
+function resolveMessageSource(message: AgentMessage): MessageSource | null {
+  if (message.role === 'user') return { kind: 'user' };
+  if (message.role === 'context') return { kind: 'context' };
+  return null;
+}
+
 /**
  * 把单条 entry 投影为进入 LLM 上下文的消息。
  * 变更类 entry 不产出消息；compaction 产出一条承载摘要的用户消息，顶替被它截断的历史。
@@ -111,11 +118,6 @@ export function buildSessionContext(entries: SessionLogEntry[]): SessionContext 
   return { messages, ...getSessionContextSettings(entries) };
 }
 
-/** 压缩摘要合成的用户消息。只在该请求的上下文里出现，不写入内核状态。 */
-export function compactionSummaryMessage(compaction: SessionLogCompaction): AgentMessage {
-  return { role: 'user', content: compaction.summary, timestamp: compaction.timestamp };
-}
-
 /** 由会话日志推导出的运行期投影。 */
 export interface SessionProjection extends SessionContext {
   /** 最新压缩标记；没有则为 null。 */
@@ -125,31 +127,16 @@ export interface SessionProjection extends SessionContext {
 /**
  * 从一条分支构建投影。
  *
- * 与 `buildSessionContext` 的区别：压缩摘要有意不放进 `messages`，由调用方在请求期
- * 通过 transformContext 注入；这样内核状态只含真实消息，摘要不会变成一条假消息。
+ * 压缩摘要与上下文消息都进 `messages`：它们都是日志的确定性投影，重开与压缩重建时结果一致。
  */
 export function buildSessionProjection(entries: SessionLogEntry[]): SessionProjection {
-  const compaction = getLatestCompaction(entries);
-  let scoped = entries;
+  const messages = buildContextEntries(entries).flatMap(sessionLogEntryToContextMessages);
 
-  if (compaction) {
-    const compactionIdx = entries.findIndex(entry => entry.id === compaction.id);
-    if (compactionIdx >= 0) {
-      const firstKeptIdx = entries.findIndex(entry => entry.id === compaction.firstKeptEventId);
-      const start =
-        firstKeptIdx >= 0 && firstKeptIdx < compactionIdx ? firstKeptIdx : compactionIdx + 1;
-      scoped = entries.slice(start);
-    }
-  }
-
-  const messages = scoped
-    .filter(
-      (entry): entry is Extract<SessionLogEntry, { kind: 'message' }> => entry.kind === 'message'
-    )
-    .filter(entry => entry.source?.kind !== 'context')
-    .map(entry => entry.message);
-
-  return { messages, ...getSessionContextSettings(entries), compaction };
+  return {
+    messages,
+    ...getSessionContextSettings(entries),
+    compaction: getLatestCompaction(entries),
+  };
 }
 
 /**
@@ -420,8 +407,7 @@ export class SessionManager {
    * @returns 该消息在会话树里的记录 id
    */
   appendMessage(message: AgentMessage, id?: string, source?: MessageSource): string {
-    // 只有人类输入标 user；assistant / toolResult 没有来源语义
-    const resolved = source ?? (message.role === 'user' ? { kind: 'user' } : null);
+    const resolved = source ?? resolveMessageSource(message);
     return this.appendEntry('message', message, resolved, id);
   }
 

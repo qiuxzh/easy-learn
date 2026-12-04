@@ -6,8 +6,9 @@ import type {
   SessionLogEntry,
 } from '@shared/types/chat/session';
 import { randomUUID } from 'node:crypto';
-import { Agent } from '../core/agent';
-import { SessionManager, compactionSummaryMessage } from './session-manager';
+import { Agent, createUserMessage } from '../core/agent';
+import type { PreRunHook, PreTurnHook } from '../core/types';
+import { SessionManager } from './session-manager';
 import {
   CompactionPreparation,
   CompactionResult,
@@ -58,11 +59,16 @@ interface SessionRuntimeOptions {
   sessionManager: SessionManager;
 }
 
-/** Options for SessionRuntime.prompt() */
-export interface PromptOptions {
-  images?: ImageContent[];
-  /** 本条消息引用的资料 id；注入层开发中，目前只把 id 送到会话层，尚未组装提示文案 */
-  resourceIds?: string[];
+/**
+ * 会话级消息变换：会话创建时装一次，随会话存续。
+ *
+ * 形状就是内核钩子的形状——消息列表进、消息列表出；会话层只负责转交给内核。
+ */
+export interface SessionTransforms {
+  /** 每个 run 一次：用户消息之后、第一次模型请求之前。 */
+  run?: PreRunHook;
+  /** 每次模型请求前，包含第 1 个 turn。 */
+  turn?: PreTurnHook;
 }
 
 /**
@@ -103,15 +109,17 @@ export class SessionRuntime {
     this.sessionManager = options.sessionManager;
     // 用箭头函数包一层：内核按普通函数调用监听器，方法引用会丢失 this
     this._unsubscribeAgent = this.agent.subscribe(event => this._handleAgentEvent(event));
-    // 压缩摘要不进内核状态，只在每次请求前拼到消息副本的最前面
-    this.agent.transformContext = async messages => {
-      const compaction = this.sessionManager.latestCompaction();
-      if (!compaction) {
-        return messages;
-      }
-      return [compactionSummaryMessage(compaction), ...messages];
-    };
     this._initNextTurnRefresh();
+  }
+
+  /**
+   * 安装会话级消息变换。会话创建时调用一次，随会话存续。
+   *
+   * 变换由业务层提供，会话层只把它转交给内核；这里不理解变换的内容。
+   */
+  useTransforms(transforms: SessionTransforms): void {
+    if (transforms.run) this.agent.preRun = transforms.run;
+    if (transforms.turn) this.agent.preTurn = transforms.turn;
   }
 
   /**
@@ -194,7 +202,8 @@ export class SessionRuntime {
       if (
         message.role !== 'user' &&
         message.role !== 'assistant' &&
-        message.role !== 'toolResult'
+        message.role !== 'toolResult' &&
+        message.role !== 'context'
       ) {
         return;
       }
@@ -366,7 +375,10 @@ export class SessionRuntime {
    * 发起一次运行。
    * 运行中调用会抛错，避免内核并发运行。
    */
-  async prompt(text: string, options?: PromptOptions): Promise<void> {
+  async prompt(
+    input: string | AgentMessage | AgentMessage[],
+    images?: ImageContent[]
+  ): Promise<void> {
     if (this._isAgentRunActive) {
       throw new Error('会话正在运行中，请等待完成');
     }
@@ -382,7 +394,14 @@ export class SessionRuntime {
         await this._finishRun('aborted');
         return;
       }
-      await this.agent.prompt(text, options?.images);
+      // 上下文既可以随本次输入进来，也可以由业务层安装的变换在请求前加入
+      await this.agent.prompt(
+        typeof input === 'string'
+          ? [createUserMessage(input, images)]
+          : Array.isArray(input)
+            ? input
+            : [input]
+      );
     } catch (error) {
       // agent_end 未触发时不会有收尾逻辑，这里补运行结局
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -434,14 +453,8 @@ export class SessionRuntime {
     if (!model || model.contextWindow <= 0) return false;
 
     const settings = DEFAULT_COMPACTION_SETTINGS;
-    // 压缩摘要不在 state.messages 里，但请求时会被 transformContext 拼回最前面，估算要算上它
-    const compaction = this.sessionManager.latestCompaction();
-    const requestMessages = compaction
-      ? [compactionSummaryMessage(compaction), ...messages]
-      : messages;
-    if (
-      !shouldCompact(estimateContextTokens(requestMessages).tokens, model.contextWindow, settings)
-    ) {
+    // 压缩摘要已经是 state.messages 的第一条，估算直接用它
+    if (!shouldCompact(estimateContextTokens(messages).tokens, model.contextWindow, settings)) {
       return false;
     }
     return this._runCompaction('threshold', settings);
@@ -515,8 +528,8 @@ export class SessionRuntime {
   }
 
   /**
-   * 落库 + 替换内存消息：写一条压缩记录，再把内核的 messages 换成保留区。
-   * 摘要不进 `state.messages`，由 transformContext 在请求期放到消息副本最前面。
+   * 落库 + 替换内存消息：写一条压缩记录，再把内核的 messages 换成"摘要 + 保留区"。
+   * 摘要作为普通用户消息排在 `state.messages` 最前（见 `buildSessionProjection`）。
    * 内核每次 run 都从 state.messages 重新快照，不换这里的话压缩只对本次 run 有效。
    */
   private async _commitCompaction(
@@ -536,13 +549,11 @@ export class SessionRuntime {
     const projection = this.sessionManager.buildProjection();
     this.agent.replaceMessages(projection.messages);
 
-    // 实际请求 = 摘要 + 保留区；buildContext 仍保留这个合成视图
-    const requestMessages = this.sessionManager.buildContext().messages;
     return {
       ...summary,
       firstKeptEventId,
       tokensBefore,
-      estimatedTokensAfter: estimateContextTokens(requestMessages).tokens,
+      estimatedTokensAfter: estimateContextTokens(projection.messages).tokens,
     };
   }
 

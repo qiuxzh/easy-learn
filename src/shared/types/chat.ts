@@ -5,6 +5,8 @@
  * `@shared/types/chat/session`。工具定义、模型装配、上下文装载等纯内核类型仍留在主进程。
  */
 
+import type { ContextMessage } from '@shared/types/chat/context';
+
 /** 内置的模型 API 种类。 */
 export type KnownApi =
   | 'openai-completions'
@@ -133,10 +135,23 @@ export type StopReason =
   | 'aborted'
   | 'deferred';
 
+/** 消息挂载的外部引用。 */
+export interface MessageRef {
+  id: string;
+  name: string;
+  kind: 'file' | 'folder';
+}
+
 export interface UserMessage {
   role: 'user';
   content: string | (TextContent | ImageContent)[];
   timestamp: number; // Unix timestamp in milliseconds
+  /**
+   * 这条消息挂载的外部引用。
+   *
+   * 内核不读取也不解释，只在发往模型前剥离；界面据此在气泡旁渲染。
+   */
+  refs?: MessageRef[];
 }
 
 export interface AssistantMessage {
@@ -205,10 +220,11 @@ export type AssistantMessageEvent =
   | { type: 'error'; reason: Extract<StopReason, 'aborted' | 'error'>; error: AssistantMessage };
 
 /**
- * AgentMessage：LLM 消息 + 自定义消息的联合。
- * 该抽象允许应用在保持与基础 LLM 消息的类型安全和兼容性的同时，
+ * AgentMessage：LLM 消息与调用方注入的上下文消息的联合。
+ *
+ * `Message` 保持 provider 层协议不变；上下文消息在 `convertToLlm` 里投影成 user 消息。
  */
-export type AgentMessage = Message;
+export type AgentMessage = Message | ContextMessage;
 
 /** 由助手消息发出的单个工具调用内容块。 */
 export type AgentToolCall = Extract<AssistantMessage['content'][number], { type: 'toolCall' }>;

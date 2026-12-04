@@ -11,6 +11,24 @@ import type {
 import { Model, StreamOptions } from '../model/types';
 import { AgentContext, AgentToolResult, ToolExecutionMode } from './agent';
 
+/**
+ * run 级上下文变换：消息列表进、消息列表出。
+ *
+ * 只允许在末尾追加，已有消息保持原引用与相对顺序；内核把相对输入新增的消息当作真消息
+ * 发 `message_start` / `message_end`，因此它们会落库并进入内核状态。
+ *
+ * 实现不得抛出异常；内核在调用处也会兜住异常，只丢弃该次产出。
+ */
+export type PreRunHook = (input: {
+  messages: readonly AgentMessage[];
+}) => readonly AgentMessage[] | Promise<readonly AgentMessage[]>;
+
+/** turn 级上下文变换：每次模型请求前执行，契约与 `PreRunHook` 相同。 */
+export type PreTurnHook = (input: {
+  turn: number;
+  messages: readonly AgentMessage[];
+}) => readonly AgentMessage[] | Promise<readonly AgentMessage[]>;
+
 /** 传递给 `beforeToolCall` 的上下文。 */
 export interface BeforeToolCallContext {
   /** 请求此工具调用的助手消息。 */
@@ -138,26 +156,19 @@ export interface AgentLoopConfig extends StreamOptions {
   convertToLlm: (messages: AgentMessage[]) => Message[] | Promise<Message[]>;
 
   /**
-   * 在 `convertToLlm` 之前应用到上下文上的可选变换。
+   * 每个 run 只调用一次：用户消息之后、第一次模型请求之前。
    *
-   * 用于在 AgentMessage 层面进行的操作：
-   * - 上下文窗口管理（修剪旧消息）
-   * - 从外部来源注入上下文（如记忆、知识库）
-   *
-   * 约定：不得抛出异常或返回被拒绝的 Promise。改为返回原始消息或另一个
-   * 安全的后备值。
-   *
-   * @example
-   * ```typescript
-   * transformContext: async (messages) => {
-   *   if (estimateTokens(messages) > MAX_TOKENS) {
-   *     return pruneOldMessages(messages);
-   *   }
-   *   return messages;
-   * }
-   * ```
+   * 上下文变换：返回变换后的消息列表。相对输入新增的消息会被当作真消息发 `message_start` /
+   * `message_end`，因此它们会进入内核状态、会话日志与界面；内核不关心它们从哪来。
    */
-  transformContext?: (messages: AgentMessage[], signal?: AbortSignal) => Promise<AgentMessage[]>;
+  preRun?: PreRunHook;
+
+  /**
+   * 每次模型请求前调用，包含第 1 个 turn；与 `preRun` 串联，后者拿到前者的输出。
+   *
+   * 只允许在末尾追加消息，已有消息保持原引用与相对顺序。
+   */
+  preTurn?: PreTurnHook;
 
   /**
    * 在每个 turn 完全结束且已发出 `turn_end` 后调用。

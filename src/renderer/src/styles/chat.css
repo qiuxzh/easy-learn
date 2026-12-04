@@ -41,7 +41,8 @@
    适用于 chat 里用到 Radix ScrollArea 的容器（会话列表、消息内的内联滚动区）；
    .chat-message-list 已切换为原生 div（避免与 virtualizer 竞争）。 */
 .chat-session-summary-list [data-radix-scroll-area-viewport] > div,
-.chat-inline-scroll [data-radix-scroll-area-viewport] > div {
+.chat-inline-scroll [data-radix-scroll-area-viewport] > div,
+.chat-context-scroll [data-radix-scroll-area-viewport] > div {
   display: block !important;
   min-width: 0 !important;
   width: 100% !important;
@@ -52,4 +53,9 @@
    限高只能放在视口上——视口自带 h-full，把 max-height 放在 Root 上撑不出滚动。 */
 .chat-inline-scroll [data-radix-scroll-area-viewport] {
   max-height: 175px;
+}
+
+/* 上下文正文：内容多（上千字）时也要能读，给足高度，超出再滚动。 */
+.chat-context-scroll [data-radix-scroll-area-viewport] {
+  max-height: min(60vh, 600px);
 }

@@ -6,7 +6,7 @@ import type { ModelRuntime } from '../model/model-runtime';
 import type { Model } from '../model/types';
 import type { AgentDefinition } from './agent-definition';
 import { SessionRuntime } from './session-runtime';
-import { createImageHydrator } from './util/hydrate-images';
+import { createConvertToLlm } from './util/convert-to-llm';
 import type { SessionManager } from './session-manager';
 
 /** Agent 初始状态中由会话决定的字段。 */
@@ -67,8 +67,8 @@ export function createSessionRuntime(options: CreateSessionRuntimeOptions): Sess
   const agent = new Agent({
     initialState,
     streamFn: options.streamFn ?? modelRuntime.createStreamFn(),
-    // 图片以落盘路径入上下文，发往模型前在这里读成 base64；模型不支持图片时降级为占位文本
-    convertToLlm: createImageHydrator({
+    // 上下文消息投影成 user 消息；图片以落盘路径入上下文，发往模型前在这里读成 base64，模型不支持时降级为占位文本
+    convertToLlm: createConvertToLlm({
       supportsImage: model?.input.includes('image') ?? false,
       readAttachment: options.readAttachment,
     }),

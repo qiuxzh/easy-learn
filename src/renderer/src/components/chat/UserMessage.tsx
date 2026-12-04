@@ -1,6 +1,10 @@
 'use client';
 
 import { memo, useCallback, useState } from 'react';
+import { FileText, Folder } from 'lucide-react';
+import type { MessageRef } from '@shared/types/chat';
+import { useLibraryStore } from '@/stores/library-store';
+import { useTabsStore } from '@/stores/tabs-store';
 import { cn } from '@/lib/utils';
 import type { UIMessageUser } from '@/types/chat-view';
 import { getTextOfParts, isImagePart } from '@/utils/chat-view-util';
@@ -25,6 +29,7 @@ export const UserMessage = memo(function UserMessage({
 
   const text = getTextOfParts(message.parts);
   const images = message.parts.filter(isImagePart);
+  const refs = message.refs ?? [];
 
   const handlePreview = useCallback(
     (attachmentId: string) => {
@@ -33,7 +38,17 @@ export const UserMessage = memo(function UserMessage({
     [enableImagePreview]
   );
 
-  if (!text && images.length === 0) return null;
+  /** 文件开预览页，文件夹打开资料库并进入该目录。 */
+  const handleOpenRef = useCallback((ref: MessageRef) => {
+    if (ref.kind === 'folder') {
+      useTabsStore.getState().addTab('library');
+      void useLibraryStore.getState().openFolder(ref.id);
+      return;
+    }
+    useTabsStore.getState().addTab('preview', { resourceId: ref.id, title: ref.name });
+  }, []);
+
+  if (!text && images.length === 0 && refs.length === 0) return null;
 
   return (
     <div className={cn('flex flex-col items-end gap-1', className)}>
@@ -54,6 +69,27 @@ export const UserMessage = memo(function UserMessage({
                   alt="图片"
                   className="h-24 w-24 rounded-xl object-cover ring-1 ring-stroke-2 transition-opacity hover:opacity-90"
                 />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {refs.length > 0 && (
+          <div className="flex flex-wrap justify-end gap-1.5">
+            {refs.map(ref => (
+              <button
+                key={ref.id}
+                type="button"
+                onClick={() => handleOpenRef(ref)}
+                title={ref.kind === 'folder' ? '打开所在文件夹' : '预览文件'}
+                className="flex h-7 max-w-56 items-center gap-1.5 rounded-md bg-surface-2 px-2 text-xs text-ink-secondary transition-colors hover:bg-hover-fill-strong hover:text-foreground"
+              >
+                {ref.kind === 'folder' ? (
+                  <Folder className="size-3.5 shrink-0" />
+                ) : (
+                  <FileText className="size-3.5 shrink-0" />
+                )}
+                <span className="truncate">{ref.name}</span>
               </button>
             ))}
           </div>

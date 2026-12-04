@@ -8,6 +8,7 @@ import type { ResourceRetrievalService } from '@main/service/library/resource-re
 import type { CardModule } from '@main/service/create-card-module';
 import { createSessionStore } from '@main/agent/common-agent/session-manager';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
+
 import { ChatService } from './chat-service';
 import { createReadingAgent } from './reading-agent';
 import { createResourceTools } from './tools/resource-tools';
@@ -70,6 +71,7 @@ export function createChatModule(deps: ChatModuleDeps): ChatModule {
     modelConfig: deps.modelConfig,
     events: deps.events,
     definition,
+    libraryService: deps.libraryService,
   });
 
   return { chatService, definition };

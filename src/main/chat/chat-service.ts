@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { ThinkingLevel } from '@shared/types/chat';
+import type {
+  ImageContent,
+  MessageRef,
+  TextContent,
+  ThinkingLevel,
+  UserMessage,
+} from '@shared/types/chat';
+import type { ContextMessage } from '@shared/types/chat/context';
 import type { ChatFeedEvent } from '@shared/types/chat/session';
 import type {
   ChatFeedPayload,
@@ -29,6 +36,8 @@ import type { SessionStore } from '@main/agent/common-agent/session-manager';
 import { ModelRuntime } from '@main/agent/model/model-runtime';
 import { buildChatSystemPrompt } from './system-prompts';
 import { SessionRuntimePool } from './session-runtime-pool';
+import type { LibraryService } from '@main/service/library/library-service';
+import { buildResourceBindingMessage } from './context/resource-binding';
 import type { BranchEntity } from '@main/contracts/session';
 import type { BranchRepo } from '@main/contracts/session-repo';
 import type { ChatEntity } from '@main/contracts/chat';
@@ -49,6 +58,19 @@ function aggregateRunStatus(statuses: RunStatus[]): RunStatus {
   return 'idle';
 }
 
+/**
+ * 校验一次发送：正文与图片至少有一个。
+ *
+ * 资料引用不能单独构成一条消息，必须有正文或图片承载它。
+ *
+ * @throws DomainError 正文为空且没有图片
+ */
+export function assertSendable(request: Pick<StreamSendRequest, 'text' | 'images'>): void {
+  if (!request.text.trim() && !request.images?.length) {
+    throw new DomainError('消息内容不能为空');
+  }
+}
+
 /** 创建 ChatService 所需的依赖。 */
 export interface ChatServiceDeps {
   /** 分支行仓储。 */
@@ -65,6 +87,8 @@ export interface ChatServiceDeps {
   events: UiEventPublisher;
   /** 阅读智能体定义（系统提示 + 工具集），由 chat 模块组装。 */
   definition: AgentDefinition;
+  /** 资料服务：把本轮引用的资料 id 取成简介，用于资料绑定上下文。 */
+  libraryService: Pick<LibraryService, 'getResourceBriefs'>;
   /** 取当前时刻的 Unix 毫秒时间戳。默认 Date.now。 */
   now?: () => number;
 }
@@ -87,6 +111,7 @@ export class ChatService {
   private readonly modelConfig: ModelConfig;
   private readonly events: UiEventPublisher;
   private readonly definition: AgentDefinition;
+  private readonly libraryService: Pick<LibraryService, 'getResourceBriefs'>;
   private readonly now: () => number;
 
   /** branchId → chatId 的缓存，避免每条 token 推送都查库。 */
@@ -105,6 +130,7 @@ export class ChatService {
     this.modelConfig = deps.modelConfig;
     this.events = deps.events;
     this.definition = deps.definition;
+    this.libraryService = deps.libraryService;
     this.now = deps.now ?? (() => Date.now());
 
     this.modelRuntime = ModelRuntime.create(() => this.modelConfig.getModels());
@@ -178,9 +204,7 @@ export class ChatService {
     const activeBranch = this.branchRepo.findById(activeBranchId);
     if (!activeBranch) throw new DomainError('分支不存在');
 
-    const entries = this.store
-      .load(activeBranch.id)
-      .entries.filter(entry => !(entry.kind === 'message' && entry.source?.kind === 'context'));
+    const entries = this.store.load(activeBranch.id).entries;
     const runtime = this.runtimes.get(activeBranch.id);
     return {
       chat: this.toChatSummary(chat),
@@ -203,10 +227,7 @@ export class ChatService {
     if (!row) throw new DomainError('分支不存在');
 
     const runtime = this.runtimes.get(request.branchId);
-    // 上下文注入只给模型看，不进渲染层
-    const entries = this.store
-      .load(request.branchId)
-      .entries.filter(entry => !(entry.kind === 'message' && entry.source?.kind === 'context'));
+    const entries = this.store.load(request.branchId).entries;
     return {
       branch: this.toBranchSummary(row),
       entries,
@@ -328,6 +349,8 @@ export class ChatService {
    * @throws DomainError 分支正在运行中
    */
   async streamSend(request: StreamSendRequest): Promise<StreamSendResponse> {
+    assertSendable(request);
+
     const thinkingLevel: ThinkingLevel = request.thinkingLevel ?? 'medium';
     // 首次组装要移动分支 tip，分支行必须先存在
     const { chatId, created } = this.ensureBranchRow(
@@ -348,10 +371,30 @@ export class ChatService {
       // 系统提示按本次请求现算：工具集或基础提示变化后下一轮即刻生效
       runtime.setSystemPrompt(await buildChatSystemPrompt(this.definition.tools ?? []));
 
+      // 一次查询同时产出：气泡旁的引用快照、注入给模型的资料绑定
+      let refs: MessageRef[] = [];
+      let binding: ContextMessage | undefined;
+      try {
+        const briefs = this.libraryService.getResourceBriefs(request.resourceIds ?? []);
+        refs = briefs.map(brief => ({ id: brief.id, name: brief.name, kind: brief.kind }));
+        binding = buildResourceBindingMessage(briefs);
+      } catch (error) {
+        console.error('[ChatService] 资料绑定失败:', error);
+      }
+
       // prompt() 直到运行结束才 resolve，因此不 await：请求需要立即返回。
       // prompt() 内部负责在失败/中断时补发 run_end；release 在结束时解除 pin。
+      const content: (TextContent | ImageContent)[] = [];
+      if (request.text) content.push({ type: 'text', text: request.text });
+      if (request.images?.length) content.push(...request.images);
+      const userMessage: UserMessage = {
+        role: 'user',
+        content,
+        timestamp: Date.now(),
+        ...(refs.length > 0 ? { refs } : {}),
+      };
       void runtime
-        .prompt(request.text, { images: request.images, resourceIds: request.resourceIds })
+        .prompt(binding ? [userMessage, binding] : [userMessage])
         .catch((error: unknown) => {
           console.error('[ChatService] 运行失败:', error);
         })

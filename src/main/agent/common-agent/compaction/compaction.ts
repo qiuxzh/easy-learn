@@ -246,6 +246,8 @@ function findValidCutPoints(
   for (let i = startIndex; i < endIndex; i++) {
     const messages = sessionLogEntryToContextMessages(entries[i]);
     if (messages.length === 0) continue;
+    // 上下文消息不能当切点：它与前面的用户消息成对出现，切在这里会把注入内容留给上一段历史
+    if (messages.some(message => message.role === 'context')) continue;
     if (messages.every(message => message.role !== 'toolResult')) {
       points.push(i);
     }
@@ -383,17 +385,19 @@ export async function compact(input: CompactInput): Promise<CompactionSummary> {
   return { summary, usage: message.usage };
 }
 
-/** 把消息里的图片块换成占位文本。 */
+/** 把消息里的图片块换成占位文本；摘要请求只关心对话内容，上下文消息不参与。 */
 function stripImages(messages: AgentMessage[]): Message[] {
-  return messages.map(message => {
-    if (message.role === 'assistant' || typeof message.content === 'string') {
-      return message;
-    }
-    return {
-      ...message,
-      content: message.content.map(block =>
-        block.type === 'image' ? { type: 'text' as const, text: '[图片]' } : block
-      ),
-    };
-  });
+  return messages
+    .filter((message): message is Message => message.role !== 'context')
+    .map(message => {
+      if (message.role === 'assistant' || typeof message.content === 'string') {
+        return message;
+      }
+      return {
+        ...message,
+        content: message.content.map(block =>
+          block.type === 'image' ? { type: 'text' as const, text: '[图片]' } : block
+        ),
+      };
+    });
 }

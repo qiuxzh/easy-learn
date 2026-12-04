@@ -37,6 +37,18 @@ export async function runAgentLoop(
     await emit({ type: 'message_end', message: prompt });
     newMessages.push(prompt);
   }
+
+  // run 级上下文变换：提示词进上下文之后、第一次请求之前
+  if (config.preRun) {
+    let transformed: readonly AgentMessage[] = currentContext.messages;
+    try {
+      transformed = await config.preRun({ messages: transformed });
+    } catch (error) {
+      console.error('[agent-loop] preRun 变换失败，已忽略:', error);
+    }
+    await appendNewMessages(transformed, currentContext, newMessages, emit);
+  }
+
   await runLoop(currentContext, newMessages, config, emit, signal, streamFn);
 }
 
@@ -63,12 +75,7 @@ async function streamAssistantResponse(
   emit: (event: AgentEvent) => Promise<void> | void,
   signal: AbortSignal | undefined
 ): Promise<AssistantMessage> {
-  let messages = context.messages;
-  if (config.transformContext) {
-    messages = await config.transformContext(context.messages, signal);
-  }
-
-  const llmMessages: Message[] = await config.convertToLlm(messages);
+  const llmMessages: Message[] = await config.convertToLlm(context.messages);
 
   const llmContext: LLMContext = {
     systemPrompt: context.systemPrompt,
@@ -315,6 +322,26 @@ async function executeToolCalls(
 }
 
 /**
+ * 把变换结果里新增的消息变成真消息：发事件落库，并进入本轮上下文。
+ *
+ * 契约是"只追加、保持原引用"；已有消息通过引用相等跳过。
+ */
+async function appendNewMessages(
+  transformed: readonly AgentMessage[],
+  currentContext: AgentContext,
+  newMessages: AgentMessage[],
+  emit: (event: AgentEvent) => Promise<void> | void
+): Promise<void> {
+  for (const message of transformed) {
+    if (currentContext.messages.includes(message)) continue;
+    await emit({ type: 'message_start', message });
+    await emit({ type: 'message_end', message });
+    currentContext.messages.push(message);
+    newMessages.push(message);
+  }
+}
+
+/**
  * 核心主循环。runAgentLoop 和 runAgentLoopContinue
  */
 async function runLoop(
@@ -334,6 +361,8 @@ async function runLoop(
 
   // tool执行完成后，还需要再进行一轮，用于把结果给AI
   let shouldNextTurn = true;
+  /** 本次 run 内的请求序号，从 1 开始；turn 级变换据此区分首轮与后续轮。 */
+  let turn = 1;
 
   while (shouldNextTurn) {
     shouldNextTurn = false;
@@ -355,6 +384,18 @@ async function runLoop(
 
       await emit({ type: 'turn_start' });
     }
+
+    // turn 级上下文变换：每次请求前执行（run 级已在提示词路径处理）
+    if (currentConfig.preTurn) {
+      let transformed: readonly AgentMessage[] = currentContext.messages;
+      try {
+        transformed = await currentConfig.preTurn({ turn, messages: transformed });
+      } catch (error) {
+        console.error('[agent-loop] preTurn 变换失败，已忽略:', error);
+      }
+      await appendNewMessages(transformed, currentContext, newMessages, emit);
+    }
+    turn += 1;
 
     // streamAssistantResponse 内部会emit事件
     const message = await streamAssistantResponse(

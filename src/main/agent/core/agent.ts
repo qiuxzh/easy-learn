@@ -5,10 +5,13 @@ import type {
   Message,
   TextContent,
   ThinkingLevel,
+  UserMessage,
 } from '@shared/types/chat';
 import { Model, Tool } from '../model/types';
 import {
   AfterToolCallContext,
+  PreRunHook,
+  PreTurnHook,
   AfterToolCallResult,
   AgentLoopConfig,
   AgentLoopTurnUpdate,
@@ -74,11 +77,13 @@ export const DEFAULT_MODEL = {
   maxTokens: 0,
 } satisfies Model<any>;
 
+/** provider 层认识的三种角色；上下文消息由调用方的 convertToLlm 负责投影。 */
+function isLlmMessage(message: AgentMessage): message is Message {
+  return message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult';
+}
+
 function defaultConvertToLlm(messages: AgentMessage[]): Message[] {
-  return messages.filter(
-    message =>
-      message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'
-  );
+  return messages.filter(isLlmMessage);
 }
 
 /** 传入底层 Agent 循环的上下文快照。 */
@@ -206,10 +211,10 @@ export class Agent {
   // run 期间有值
   private activeRun?: ActiveRun;
   public toolExecution: ToolExecutionMode;
-  public transformContext?: (
-    messages: AgentMessage[],
-    signal?: AbortSignal
-  ) => Promise<AgentMessage[]>;
+  /** 每个 run 一次的上下文钩子，由会话层实现。 */
+  public preRun?: PreRunHook;
+  /** 每次模型请求前的上下文钩子，由会话层实现。 */
+  public preTurn?: PreTurnHook;
   // 定义消息转化为llm可用的格式的函数。由外部传入
   private convertToLlm?: (messages: AgentMessage[]) => Message[] | Promise<Message[]>;
   public shouldStopAfterTurn?: (
@@ -437,9 +442,10 @@ export class Agent {
       afterToolCall: this.afterToolCall,
       beforeToolCall: this.beforeToolCall,
       convertToLlm: this.convertToLlm ?? defaultConvertToLlm,
-      transformContext: this.transformContext,
       prepareNextTurn: async (context: PrepareNextTurnContext) =>
         this.prepareNextTurn?.(context, this.signal),
+      preRun: this.preRun,
+      preTurn: this.preTurn,
       shouldStopAfterTurn: this.shouldStopAfterTurn,
       // 这保证了model和思考模式可变
       model: this._state.model,
@@ -515,6 +521,26 @@ export class Agent {
   }
 }
 
+/**
+ * 由用户输入构造一条用户消息。
+ *
+ * 纯图片消息不写入空文本块；文本与图片都为空时 content 是空数组，调用方需要自己拒绝这种输入。
+ *
+ * @param text 用户正文，可空
+ * @param images 本次消息携带的图片
+ * @returns 用户消息
+ */
+export function createUserMessage(text: string, images?: ImageContent[]): UserMessage {
+  const content: Array<TextContent | ImageContent> = [];
+  if (text) {
+    content.push({ type: 'text', text });
+  }
+  if (images && images.length > 0) {
+    content.push(...images);
+  }
+  return { role: 'user', content, timestamp: Date.now() };
+}
+
 function normalizePromptInput(
   input: string | AgentMessage | AgentMessage[],
   images?: ImageContent[]
@@ -525,13 +551,5 @@ function normalizePromptInput(
   if (typeof input !== 'string') {
     return [input];
   }
-  // 存储用户消息、图片消息；纯图片消息不写入空文本块
-  const content: Array<TextContent | ImageContent> = [];
-  if (input) {
-    content.push({ type: 'text', text: input });
-  }
-  if (images && images.length > 0) {
-    content.push(...images);
-  }
-  return [{ role: 'user', content, timestamp: Date.now() }];
+  return [createUserMessage(input, images)];
 }

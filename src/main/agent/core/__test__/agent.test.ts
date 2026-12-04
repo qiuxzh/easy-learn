@@ -4,6 +4,7 @@ import assert from 'assert';
 import type { StreamFn } from '../../model/stream-fn';
 import { createFauxStreamFn, fauxMessage, fauxText, fauxToolCall } from './faux';
 import { Agent, DEFAULT_MODEL, type AgentTool } from '../agent';
+import { createConvertToLlm } from '@main/agent/common-agent/util/convert-to-llm';
 
 const unusedStreamFunction: StreamFn = () => {
   throw new Error('Unexpected stream call');
@@ -161,5 +162,77 @@ describe('Agent', () => {
     expect(lastMessage.content).toEqual([{ type: 'text', text: '北京今天晴，25℃。' }]);
     expect(agent.state.pendingToolCalls.size).toBe(0);
     expect(agent.state.isStreaming).toBe(false);
+  });
+
+  it('上下文变换抛错时只丢自己的产出，本轮继续', async () => {
+    const streamFn = createFauxStreamFn([fauxMessage('回答')]);
+    const agent = new Agent({
+      streamFn,
+      convertToLlm: createConvertToLlm({ supportsImage: false }),
+      initialState: { systemPrompt: '', tools: [] },
+    });
+    agent.preRun = () => {
+      throw new Error('boom');
+    };
+    agent.preTurn = () => {
+      throw new Error('boom');
+    };
+
+    await agent.prompt('问题');
+
+    expect(agent.state.messages.map(message => message.role)).toEqual(['user', 'assistant']);
+  });
+
+  it('preRun 每个 run 一次、preTurn 每次请求一次，返回的消息按轮进入上下文', async () => {
+    const parameters = Type.Object({});
+    const noopTool: AgentTool<typeof parameters> = {
+      name: 'noop',
+      description: '空操作',
+      parameters,
+      execute: async () => ({ content: [{ type: 'text', text: 'ok' }], details: undefined }),
+    };
+    const streamFn = createFauxStreamFn([
+      fauxMessage([fauxToolCall('noop', {}, { id: 'call-1' })], { stopReason: 'toolUse' }),
+      fauxMessage('完成'),
+    ]);
+    const agent = new Agent({
+      streamFn,
+      convertToLlm: createConvertToLlm({ supportsImage: false }),
+      initialState: { systemPrompt: '', tools: [noopTool] },
+    });
+
+    // preRun 每个 run 一次；preTurn 每次请求一次，且同一个 turn 内 preRun 的消息在前
+    const order: string[] = [];
+    agent.preRun = ({ messages }) => {
+      order.push('run');
+      return [...messages, { role: 'context', name: 'run-context', content: 'run', timestamp: 1 }];
+    };
+    agent.preTurn = ({ turn, messages }) => {
+      order.push(`turn:${turn}`);
+      return [
+        ...messages,
+        { role: 'context', name: 'turn-context', content: `第 ${turn} 轮`, timestamp: 2 },
+      ];
+    };
+
+    await agent.prompt('开始');
+
+    expect(order).toEqual(['run', 'turn:1', 'turn:2']);
+    expect(agent.state.messages.map(message => message.role)).toEqual([
+      'user',
+      'context',
+      'context',
+      'assistant',
+      'toolResult',
+      'context',
+      'assistant',
+    ]);
+    // 每次请求都带上了当轮注入的上下文（投影后是 user 消息）
+    expect(streamFn.contexts[0].messages.filter(message => message.role === 'user')).toHaveLength(
+      3
+    );
+    expect(streamFn.contexts[1].messages.filter(message => message.role === 'user')).toHaveLength(
+      4
+    );
   });
 });

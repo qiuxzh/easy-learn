@@ -1,4 +1,5 @@
-import type { ThinkingLevel, Usage } from '@shared/types/chat';
+import type { MessageRef, ThinkingLevel, Usage } from '@shared/types/chat';
+import type { ContextDetails } from '@shared/types/chat/context';
 
 /** 文本展示块。 */
 export interface UITextPart {
@@ -45,6 +46,8 @@ export interface UIMessageBase {
 export interface UIMessageUser extends UIMessageBase {
   kind: 'user';
   parts: UIPart[];
+  /** 消息挂载的外部引用；由日志消息原样带过来。 */
+  refs?: MessageRef[];
 }
 
 /** 助手消息。 */
@@ -69,7 +72,11 @@ export interface UIMessageToolResult extends UIMessageBase {
 /** 调用方注入的上下文消息。 */
 export interface UIMessageContext extends UIMessageBase {
   kind: 'context';
+  /** 上下文类型，也是包裹标签名，如 `resource-binding`。 */
+  name: string;
   parts: UIPart[];
+  /** 结构化展示数据；由上下文消息的 details 原样带过来，没有时退回 parts 渲染。 */
+  details?: ContextDetails;
 }
 
 /** 非对话的过程提示。 */

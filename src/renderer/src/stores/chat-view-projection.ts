@@ -15,6 +15,7 @@ import type {
   ChatViewState,
   UIMessage,
   UIMessageAssistant,
+  UIMessageContext,
   UIMessageNotice,
   UIMessageToolResult,
   UIMessageUser,
@@ -191,12 +192,14 @@ function appendContext(
   view: ChatViewState,
   entry: Extract<SessionLogEntry, { kind: 'message' }>
 ): void {
-  if (entry.message.role !== 'user') return;
-  const node: UIMessage = {
+  if (entry.message.role !== 'context') return;
+  const node: UIMessageContext = {
     id: entry.id,
     kind: 'context',
+    name: entry.message.name,
     timestamp: entry.timestamp,
-    parts: userContentToParts(entry.message),
+    parts: [{ type: 'text', text: entry.message.content }],
+    details: entry.message.details,
   };
   const trace = currentTrace(view);
   if (trace) {
@@ -209,7 +212,7 @@ function appendContext(
 /** 把一条日志记录投影进聊天视图。 */
 export function reduceLogEntry(view: ChatViewState, entry: SessionLogEntry): void {
   if (entry.kind === 'message') {
-    if (entry.source?.kind === 'context') {
+    if (entry.message.role === 'context') {
       appendContext(view, entry);
       return;
     }
@@ -235,6 +238,7 @@ export function reduceLogEntry(view: ChatViewState, entry: SessionLogEntry): voi
         kind: 'user',
         timestamp: entry.timestamp,
         parts: userContentToParts(entry.message),
+        refs: entry.message.refs,
       };
       return;
     }
@@ -260,6 +264,8 @@ export function reduceLogEntry(view: ChatViewState, entry: SessionLogEntry): voi
       }
       return;
     }
+    if (entry.message.role !== 'toolResult') return;
+
     // toolResult
     const trace = ensureTrace(view, entry.id, entry.timestamp);
     const node: UIMessageToolResult = {
@@ -424,6 +430,7 @@ export function applyTransientEvent(view: ChatViewState, event: ChatTransientEve
           kind: 'user',
           timestamp: Date.now(),
           parts: userContentToParts(event.message),
+          refs: event.message.refs,
         };
         trace.user = node;
       }

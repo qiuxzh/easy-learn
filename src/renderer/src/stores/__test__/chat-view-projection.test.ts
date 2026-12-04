@@ -304,4 +304,24 @@ describe('chat-view-projection', () => {
       parts: [{ type: 'text', text: '回答', state: 'done' }],
     });
   });
+
+  it('用户消息的 refs 带到用户节点上', () => {
+    const view = createEmptyChatViewState();
+    const entry: SessionLogEntry = {
+      kind: 'message',
+      id: 'u1',
+      timestamp: 1,
+      source: { kind: 'user' },
+      message: {
+        role: 'user',
+        content: '你好',
+        timestamp: 1,
+        refs: [{ id: 'r1', name: '高等数学.pdf', kind: 'file' }],
+      },
+    };
+
+    applyChatFeed(view, { channel: 'log', entry });
+
+    expect(view.traces[0].user?.refs).toEqual([{ id: 'r1', name: '高等数学.pdf', kind: 'file' }]);
+  });
 });
