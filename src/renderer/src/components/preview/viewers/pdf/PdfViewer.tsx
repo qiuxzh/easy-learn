@@ -1,29 +1,49 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { buildPdfTextLayerCSS } from '@/utils/pdf-text-layer-css';
+import { ResizeHandle } from '@/components/layout/ResizeHandle';
+import { usePanelWidth } from '@/hooks/use-panel-width';
 import type { ResourceDetailDTO } from '@shared/types/library';
 import { loadPdfDocument, readBasePageSize, type PdfDocumentHandle } from './pdf-document';
-import { PdfToolbar, type PdfViewMode } from './PdfToolbar';
-import { PdfOutline } from './PdfOutline';
+import { PdfToolbar, type PdfFitMode, type PdfViewMode } from './PdfToolbar';
+import { PdfSidebar, type PdfSidebarTab } from './PdfSidebar';
 import { PdfPage } from './PdfPage';
+import { readThumb } from './pdf-thumb-cache';
+import { createPdfPageGeometry, type PdfPageAnchor } from './pdf-page-geometry';
 
-/** 滚动模式里相邻两页的间距。 */
-const PAGE_GAP = 16;
-/**
- * 内容与滚动区上下边缘的留白。
- *
- * 没有它，第一页顶端会严丝合缝地贴在工具行下沿，滚动时纸张也被裁在那条线上，
- * 看起来就像工具行压住了正文。留一点底色，边界才读得出来。
- */
-const PAGE_PAD = 16;
 const MIN_SCALE = 0.5;
-const MAX_SCALE = 2;
+const MAX_SCALE = 3;
+/** 翻页模式底部浮着页码条，适应高度时扣掉它，页面下沿才不会被压住。 */
+const PAGE_MODE_RESERVED = 30;
+/** 适应宽度时额外扣掉的滚动条宽度，否则「适应宽度」会刚好触发横向滚动。 */
+const SCROLLBAR_ALLOWANCE = 10;
+/** 适配结果与当前倍率相差小于这个值就不重算，避免滚动条忽隐忽现拉锯。 */
+const FIT_EPSILON = 0.005;
+/** 容器拖拽中的适配合并窗口：松手后这么久落一次最终尺寸。 */
+const FIT_DEBOUNCE = 120;
+
+/** 缩放倍率夹到范围内，并去掉浮点噪声，避免无意义的重渲。 */
+function clampScale(value: number): number {
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(value * 100) / 100));
+}
 
 /**
  * PDF viewer：状态、工具行、目录、两种布局容器都归自己管。
  *
  * 双模式共用一个 PdfPage 渲染单元，切换只换容器、保持页码、不重载文档。
  * 页尺寸以第一页为占位基准；每页渲染时仍用该页自己的 viewport。
+ *
+ * 适配（适应宽度 / 适应高度）是持续状态而不是一次性动作：容器尺寸、阅读模式、
+ * 页尺寸任一变化都会重算，用户手动缩放则退出适配。
  */
 export const PdfViewer = memo(function PdfViewer({ detail }: { detail: ResourceDetailDTO }) {
   // 目录只认导入时写下的 docMeta：前端不解析、不回写，数据真身在主进程。
@@ -37,14 +57,45 @@ export const PdfViewer = memo(function PdfViewer({ detail }: { detail: ResourceD
   const [pageCount, setPageCount] = useState(cachedPageCount || 1);
   const [baseSize, setBaseSize] = useState({ width: 595, height: 842 });
   const [mode, setMode] = useState<PdfViewMode>('scroll');
+  const [fitMode, setFitMode] = useState<PdfFitMode | null>('width');
   const [scale, setScale] = useState(1);
-  const [tocOpen, setTocOpen] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<PdfSidebarTab | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  /**
+   * 滚动模式下挂载的页区间，以及其中真正落在视口内的子区间。
+   * 只在区间变化时才改，滚动本身不触发重渲。
+   */
+  const [pageWindow, setPageWindow] = useState({
+    start: 1,
+    end: 1,
+    visibleStart: 1,
+    visibleEnd: 1,
+  });
+
+  // 侧栏宽度与正文一样记忆宽度：目录/缩略图是常驻导航，用户拖过的宽度下次该还在。
+  const sidebar = usePanelWidth({
+    storageKey: 'pdf-sidebar-width',
+    defaultWidth: 232,
+    min: 180,
+    max: 420,
+    edge: 'start',
+  });
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(0);
+  /** 内容区尺寸：高度用于算可视页范围，宽度用于适应宽度（目录开合会改变它）。 */
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+
+  const zoomAnchor = useRef<PdfPageAnchor | null>(null);
+  const scaleRef = useRef(scale);
+  const scrollFrame = useRef(0);
+  /** 从翻页切回滚动时要落到的页码；挂在 ref 上，避免把 currentPage 写进 effect 依赖。 */
+  const pendingPage = useRef<number | null>(null);
+  /** 上一次触发适配的「档位 + 文档」：换档换文档立即生效，容器在拖拽中变形则合并。 */
+  const lastFitTrigger = useRef<{ fit: PdfFitMode | null; doc: PdfDocumentHandle | null }>({
+    fit: null,
+    doc: null,
+  });
 
   // 打开文档：只在资料变化时重载；切模式、切目录形态都不碰它。
   useEffect(() => {
@@ -77,84 +128,216 @@ export const PdfViewer = memo(function PdfViewer({ detail }: { detail: ResourceD
     };
   }, [url]);
 
-  const pageHeight = baseSize.height * scale + PAGE_GAP;
-
   /**
-   * 滚动位置 → 页码。
+   * 滚动几何：页面位置、命中测试、跳页、缩放锚点全部走这一个对象。
    *
-   * 内容顶部有 PAGE_PAD 的留白，所以要减掉它；滚动到最顶端时结果为负数，夹回第 1 页。
+   * 布局里的 top 与总高度也取自它，所以改留白/间距只需要动几何模块里的常量，
+   * 不会再出现「DOM 改了、某一份算术没改」。
    */
-  const pageAtScroll = useCallback(
-    (top: number): number => {
-      const index = Math.floor((top - PAGE_PAD) / pageHeight) + 1;
-      return Math.min(pageCount, Math.max(1, index));
-    },
-    [pageHeight, pageCount]
+  const geometry = useMemo(
+    () => createPdfPageGeometry(baseSize.height * scale, pageCount),
+    [baseSize.height, scale, pageCount]
   );
 
-  // 内容区高度用于算可视页范围；目录并排 / 浮动切换后会重新观测。
+  /** 记下视口中心对应的页内位置，供缩放后还原滚动位置。 */
+  const captureAnchor = useCallback((): PdfPageAnchor | null => {
+    const element = scrollRef.current;
+    if (mode !== 'scroll' || !element) return null;
+    // 已经停在最顶端时不记锚点：按视口中心锚定会把第一页的页顶顶出可视区，
+    // 而顶部缩放本来就该「从顶部往下长」。
+    if (element.scrollTop <= 0) return null;
+    return geometry.anchorAt(element.scrollTop, element.clientHeight);
+  }, [mode, geometry]);
+
+  const changeScale = useCallback(
+    (value: number): void => {
+      const next = clampScale(value);
+      if (next === scaleRef.current) return;
+      zoomAnchor.current = captureAnchor();
+      scaleRef.current = next;
+      setScale(next);
+    },
+    [captureAnchor]
+  );
+
+  /**
+   * 缩放后按锚点还原滚动位置。
+   *
+   * 内容是按绝对像素排布的：只改倍率不重算 scrollTop，视线会从正在读的那一行跳走。
+   * 放在 layout 阶段执行，避免先画出错误位置再纠正。
+   */
+  useLayoutEffect(() => {
+    const anchor = zoomAnchor.current;
+    zoomAnchor.current = null;
+    const element = scrollRef.current;
+    if (!anchor || !element) return;
+    element.scrollTop = geometry.scrollTopForAnchor(anchor, element.clientHeight);
+  }, [geometry]);
+
+  // 内容区尺寸同时被可视页范围与适配使用；开合目录、拖对话栏都会走到这里。
   useEffect(() => {
     const element = contentRef.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => setViewportHeight(element.clientHeight));
+    const update = (): void =>
+      setViewport({ width: element.clientWidth, height: element.clientHeight });
+    const observer = new ResizeObserver(update);
     observer.observe(element);
-    setViewportHeight(element.clientHeight);
+    update();
     return () => observer.disconnect();
   }, []);
 
-  const visiblePages = useMemo(() => {
-    if (mode !== 'scroll' || !handle || viewportHeight <= 0) return [currentPage];
-    const start = Math.max(1, pageAtScroll(scrollTop) - 1);
-    const end = Math.min(pageCount, pageAtScroll(scrollTop + viewportHeight) + 1);
-    const pages: number[] = [];
-    for (let page = start; page <= end; page += 1) pages.push(page);
-    return pages;
-  }, [mode, handle, viewportHeight, scrollTop, pageAtScroll, pageCount, currentPage]);
+  /** 适应宽度时的倍率；可用宽度不足（面板还没布局）时返回 null。 */
+  const fitWidthScale = useCallback((): number | null => {
+    const element = contentRef.current;
+    if (!element || baseSize.width <= 0) return null;
+    // 横向留白与纵向留白同源，改一处两边一起变
+    const available = element.clientWidth - geometry.pad * 2 - SCROLLBAR_ALLOWANCE;
+    return available > 0 ? available / baseSize.width : null;
+  }, [baseSize.width, geometry.pad]);
+
+  /** 适应高度（翻页模式下叫适应页）时的倍率。 */
+  const fitHeightScale = useCallback((): number | null => {
+    const element = contentRef.current;
+    if (!element || baseSize.height <= 0) return null;
+    const reserved = mode === 'page' ? PAGE_MODE_RESERVED : 0;
+    const available = element.clientHeight - geometry.pad * 2 - reserved;
+    return available > 0 ? available / baseSize.height : null;
+  }, [baseSize.height, geometry.pad, mode]);
+
+  const fitScaleOf = useCallback(
+    (fit: PdfFitMode): number | null => (fit === 'width' ? fitWidthScale() : fitHeightScale()),
+    [fitWidthScale, fitHeightScale]
+  );
+
+  /** 把滚动位置同步成页码与可视区间；只在值真的变化时才写 state。 */
+  const syncPosition = useCallback((): void => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const top = element.scrollTop;
+    const first = geometry.pageAt(top);
+    const focused = viewport.height > 0 ? geometry.focusAt(top, viewport.height) : first;
+    setCurrentPage(current => (current === focused ? current : focused));
+    if (mode !== 'scroll' || viewport.height <= 0) return;
+
+    const start = Math.max(1, first - 1);
+    const end = Math.min(pageCount, geometry.pageAt(top + viewport.height) + 1);
+    // 视口内真正看得见的页立刻渲染，上下各多挂的那一页留给空闲时间，
+    // 否则跳页时要等三四页一起画完，看得见的那页反而排在后面。
+    const visibleEnd = geometry.pageAt(top + Math.max(0, viewport.height - 2));
+    setPageWindow(prev =>
+      prev.start === start &&
+      prev.end === end &&
+      prev.visibleStart === first &&
+      prev.visibleEnd === visibleEnd
+        ? prev
+        : { start, end, visibleStart: first, visibleEnd }
+    );
+  }, [geometry, mode, viewport.height, pageCount]);
+
+  /**
+   * 切回滚动模式时把滚动条落到当前页。
+   *
+   * 页码是两种模式共享的：滚动容器重新挂载后 scrollTop 是 0，不补这一步就会停在第一页，
+   * 而工具行还显示着翻页模式留下的页码。放在适配之前，适配才能以正确位置为锚点。
+   */
+  useEffect(() => {
+    const page = pendingPage.current;
+    if (mode !== 'scroll' || page === null) return;
+    pendingPage.current = null;
+    const element = scrollRef.current;
+    if (!element) return;
+    element.scrollTop = geometry.topOf(page);
+    syncPosition();
+  }, [mode, geometry, syncPosition]);
+
+  // 适配在容器尺寸（含宽度变化）、模式、页尺寸变化时重算，而不是只在点按钮时算一次。
+  useEffect(() => {
+    if (!fitMode || !handle || viewport.width <= 0 || viewport.height <= 0) return;
+
+    const apply = (): void => {
+      const next = fitScaleOf(fitMode);
+      if (next !== null && Math.abs(clampScale(next) - scaleRef.current) > FIT_EPSILON) {
+        changeScale(next);
+      }
+    };
+
+    const previous = lastFitTrigger.current;
+    lastFitTrigger.current = { fit: fitMode, doc: handle };
+    if (previous.fit !== fitMode || previous.doc !== handle) {
+      apply();
+      return;
+    }
+
+    // 拖侧栏/拖对话栏时容器逐帧变形，每一帧都重算等于把当前页的 canvas 重渲几十次；
+    // 合并成尾沿触发，松手后落一次最终尺寸。
+    const timer = window.setTimeout(apply, FIT_DEBOUNCE);
+    return () => window.clearTimeout(timer);
+  }, [fitMode, handle, viewport, fitScaleOf, changeScale]);
+
+  // 滚动事件按帧合并：一帧最多算一次，滚动落在一页内部时完全不触发重渲。
+  const handleScroll = useCallback((): void => {
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      syncPosition();
+    });
+  }, [syncPosition]);
+
+  useEffect(
+    () => () => {
+      if (scrollFrame.current) cancelAnimationFrame(scrollFrame.current);
+    },
+    []
+  );
+
+  // 倍率、模式、容器高度变化后重算可视区间，新文档挂载后同样补一次。
+  useEffect(() => {
+    syncPosition();
+  }, [syncPosition, handle]);
+
+  /** 要挂载的页，以及每页是否属于「视口内」——决定立即渲染还是等空闲。 */
+  const pageSlots = useMemo(() => {
+    if (mode !== 'scroll' || !handle) return [{ page: currentPage, eager: true }];
+    const slots: Array<{ page: number; eager: boolean }> = [];
+    for (let page = pageWindow.start; page <= pageWindow.end; page += 1) {
+      slots.push({
+        page,
+        eager: page >= pageWindow.visibleStart && page <= pageWindow.visibleEnd,
+      });
+    }
+    return slots;
+  }, [mode, handle, pageWindow, currentPage]);
 
   const jumpTo = useCallback(
     (target: number): void => {
       const page = Math.min(pageCount, Math.max(1, Math.trunc(target)));
       setCurrentPage(page);
-      // 内容顶部留了 PAGE_PAD，页顶 = PAD + (page-1)*pageHeight；
-      // 想让页顶距视口上沿仍是 PAD，实际滚动量就还是 (page-1)*pageHeight。
+      // 滚动量由几何给出（页顶对齐视口顶部，含顶部留白），不再自己推。
       // 翻页模式下滚动容器没挂载，这一步自然跳过。
-      if (scrollRef.current) scrollRef.current.scrollTop = (page - 1) * pageHeight;
+      const element = scrollRef.current;
+      if (!element) return;
+      element.scrollTop = geometry.topOf(page);
+      syncPosition();
     },
-    [pageCount, pageHeight]
+    [pageCount, geometry, syncPosition]
   );
 
-  const handleScroll = (): void => {
-    const element = scrollRef.current;
-    if (!element) return;
-    setScrollTop(element.scrollTop);
-    setCurrentPage(pageAtScroll(element.scrollTop));
-  };
+  const handleModeChange = useCallback(
+    (next: PdfViewMode): void => {
+      if (next === 'scroll' && mode !== 'scroll') pendingPage.current = currentPage;
+      setMode(next);
+    },
+    [mode, currentPage]
+  );
 
-  const changeScale = (value: number): void => {
-    setScale(Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(value * 100) / 100)));
-  };
-
-  const fitWidth = (): void => {
-    const element = contentRef.current;
-    if (!element || baseSize.width <= 0) return;
-    // 减去左右留白和滚动条，否则「适应宽度」会刚好触发横向滚动。
-    const available = element.clientWidth - PAGE_PAD * 2 - 10;
-    if (available > 0) changeScale(available / baseSize.width);
-  };
-
-  /**
-   * 一屏一页：整页高度刚好落在内容区里。
-   *
-   * 翻页模式底部浮着页码条（bottom-2，22px 高），不扣掉的话页面下沿会被它压住，
-   * 那样「适应高度」就名不副实了。
-   */
-  const fitHeight = (): void => {
-    const element = contentRef.current;
-    if (!element || baseSize.height <= 0) return;
-    const reserved = mode === 'page' ? 30 : 0;
-    const available = element.clientHeight - PAGE_PAD * 2 - reserved;
-    if (available > 0) changeScale(available / baseSize.height);
-  };
+  /** 手动缩放：退出适配状态，之后容器变化不再覆盖用户的选择。 */
+  const handleScaleChange = useCallback(
+    (value: number): void => {
+      setFitMode(null);
+      changeScale(value);
+    },
+    [changeScale]
+  );
 
   // 翻页模式的键盘翻页；输入框里打字时不要抢按键。
   useEffect(() => {
@@ -188,36 +371,46 @@ export const PdfViewer = memo(function PdfViewer({ detail }: { detail: ResourceD
     );
   }
 
-  const outline = (
-    <PdfOutline
-      toc={toc}
-      currentPage={currentPage}
-      pageCount={pageCount}
-      onJump={jumpTo}
-      onClose={() => setTocOpen(false)}
-    />
-  );
-
   return (
     <div className="flex h-full min-h-0 flex-col" style={rootStyle}>
       <style>{buildPdfTextLayerCSS()}</style>
 
       <PdfToolbar
-        tocOpen={tocOpen}
-        onToggleToc={() => setTocOpen(value => !value)}
+        activeTab={sidebarTab}
+        onSelectTab={tab => setSidebarTab(current => (current === tab ? null : tab))}
         mode={mode}
-        onModeChange={setMode}
+        onModeChange={handleModeChange}
         currentPage={currentPage}
         pageCount={pageCount}
         onJump={jumpTo}
         scale={scale}
-        onScaleChange={changeScale}
-        onFitWidth={fitWidth}
-        onFitHeight={fitHeight}
+        onScaleChange={handleScaleChange}
+        fitMode={fitMode}
+        onFitWidth={() => setFitMode('width')}
+        onFitHeight={() => setFitMode('page')}
       />
 
       <div className="flex min-h-0 flex-1">
-        {tocOpen && <div className="w-[216px] shrink-0 border-r border-stroke-3">{outline}</div>}
+        {sidebarTab !== null && (
+          <>
+            {/* 分隔线由 ResizeHandle 画，这里不再加 border，否则会显出双线 */}
+            <div style={{ width: sidebar.width }} className="flex min-h-0 shrink-0 flex-col">
+              <PdfSidebar
+                tab={sidebarTab}
+                onTabChange={setSidebarTab}
+                onClose={() => setSidebarTab(null)}
+                toc={toc}
+                pdf={handle?.pdf ?? null}
+                baseSize={baseSize}
+                currentPage={currentPage}
+                pageCount={pageCount}
+                width={sidebar.width}
+                onJump={jumpTo}
+              />
+            </div>
+            <ResizeHandle label="调整侧栏宽度" onResize={sidebar.resize} />
+          </>
+        )}
 
         <div ref={contentRef} className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
           {!handle ? (
@@ -233,18 +426,22 @@ export const PdfViewer = memo(function PdfViewer({ detail }: { detail: ResourceD
             >
               <div
                 className="relative mx-auto"
-                style={{
-                  height: pageCount * pageHeight - PAGE_GAP + PAGE_PAD * 2,
-                  minWidth: '100%',
-                }}
+                style={{ height: geometry.contentHeight, minWidth: '100%' }}
               >
-                {visiblePages.map(page => (
+                {pageSlots.map(slot => (
                   <div
-                    key={page}
+                    key={slot.page}
                     className="absolute left-0 right-0 flex justify-center"
-                    style={{ top: PAGE_PAD + (page - 1) * pageHeight }}
+                    style={{ top: geometry.topOf(slot.page) }}
                   >
-                    <PdfPage pdf={handle.pdf} pageNumber={page} scale={scale} baseSize={baseSize} />
+                    <PdfPage
+                      pdf={handle.pdf}
+                      pageNumber={slot.page}
+                      scale={scale}
+                      baseSize={baseSize}
+                      eager={slot.eager}
+                      previewSrc={readThumb(handle.pdf, slot.page)}
+                    />
                   </div>
                 ))}
               </div>
@@ -261,6 +458,8 @@ export const PdfViewer = memo(function PdfViewer({ detail }: { detail: ResourceD
                     pageNumber={currentPage}
                     scale={scale}
                     baseSize={baseSize}
+                    eager
+                    previewSrc={readThumb(handle.pdf, currentPage)}
                   />
                 </div>
               </div>

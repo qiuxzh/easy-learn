@@ -1,15 +1,21 @@
 import { memo, useEffect, useState, type FormEvent } from 'react';
-import { List, Minus, MoveHorizontal, MoveVertical, Plus } from 'lucide-react';
+import { LayoutGrid, List, Minus, MoveHorizontal, MoveVertical, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
+import type { PdfSidebarTab } from './PdfSidebar';
 
 export type PdfViewMode = 'scroll' | 'page';
 
+/** 适配档位：按宽度铺满 / 整页塞进一屏。 */
+export type PdfFitMode = 'width' | 'page';
+
 interface PdfToolbarProps {
-  tocOpen: boolean;
-  onToggleToc: () => void;
+  /** 当前侧栏页签；null 表示侧栏收起 */
+  activeTab: PdfSidebarTab | null;
+  /** 点当前页签收起侧栏，点另一枚换页签并展开 */
+  onSelectTab: (tab: PdfSidebarTab) => void;
   mode: PdfViewMode;
   onModeChange: (mode: PdfViewMode) => void;
   currentPage: number;
@@ -17,6 +23,8 @@ interface PdfToolbarProps {
   onJump: (page: number) => void;
   scale: number;
   onScaleChange: (scale: number) => void;
+  /** 当前适配档位；null 表示用户手动缩放过，两个适配键都不处于按下态 */
+  fitMode: PdfFitMode | null;
   onFitWidth: () => void;
   onFitHeight: () => void;
 }
@@ -31,12 +39,11 @@ const MODE_OPTIONS: ReadonlyArray<{ value: PdfViewMode; label: string }> = [
 /**
  * 40px 工具行，完全由 PDF viewer 自己渲染；app 层只留了这 40px 槽位。
  *
- * 目录是一枚纯开关：点一下就开，再点一下关。
- * 之前那版要先点按钮、再在下拉里选「固定 / 悬浮 / 关闭」，多一步且要反复确认点对了没。
+ * 目录与缩略图是两个入口、一块面板：点当前页签收起，点另一枚直接换过去。
  */
 export const PdfToolbar = memo(function PdfToolbar({
-  tocOpen,
-  onToggleToc,
+  activeTab,
+  onSelectTab,
   mode,
   onModeChange,
   currentPage,
@@ -44,6 +51,7 @@ export const PdfToolbar = memo(function PdfToolbar({
   onJump,
   scale,
   onScaleChange,
+  fitMode,
   onFitWidth,
   onFitHeight,
 }: PdfToolbarProps) {
@@ -65,8 +73,19 @@ export const PdfToolbar = memo(function PdfToolbar({
 
   return (
     <div className="relative z-10 flex h-10 shrink-0 items-center gap-1 overflow-hidden border-b border-stroke-3 bg-background px-2">
-      <IconButton label={tocOpen ? '关闭目录' : '打开目录'} pressed={tocOpen} onClick={onToggleToc}>
+      <IconButton
+        label={activeTab === 'outline' ? '收起目录' : '展开目录'}
+        pressed={activeTab === 'outline'}
+        onClick={() => onSelectTab('outline')}
+      >
         <List />
+      </IconButton>
+      <IconButton
+        label={activeTab === 'thumbs' ? '收起缩略图' : '展开缩略图'}
+        pressed={activeTab === 'thumbs'}
+        onClick={() => onSelectTab('thumbs')}
+      >
+        <LayoutGrid />
       </IconButton>
 
       {SEP}
@@ -105,11 +124,23 @@ export const PdfToolbar = memo(function PdfToolbar({
       {SEP}
 
       {/* 中区被对话栏挤窄时只留图标：两个文字按钮并排要 128px，图标版只要 60px */}
-      <Button variant="ghost" size="xs" title="适应宽度" onClick={onFitWidth}>
+      <Button
+        variant="ghost"
+        size="xs"
+        title="适应宽度"
+        pressed={fitMode === 'width'}
+        onClick={onFitWidth}
+      >
         <MoveHorizontal />
         <span className="hidden xl:inline">适应宽度</span>
       </Button>
-      <Button variant="ghost" size="xs" title="适应高度" onClick={onFitHeight}>
+      <Button
+        variant="ghost"
+        size="xs"
+        title="适应高度"
+        pressed={fitMode === 'page'}
+        onClick={onFitHeight}
+      >
         <MoveVertical />
         <span className="hidden xl:inline">适应高度</span>
       </Button>

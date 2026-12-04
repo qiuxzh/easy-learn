@@ -58,17 +58,3 @@ export async function readBasePageSize(
   const viewport = page.getViewport({ scale: 1 });
   return { width: viewport.width, height: viewport.height };
 }
-
-/** pdf.js 会往文档里塞隐藏 canvas 量字宽，收起来避免撑开布局。 */
-export function hidePdfMeasuringCanvases(): void {
-  for (const hidden of document.querySelectorAll('.hiddenCanvasElement')) {
-    Object.assign((hidden as HTMLElement).style, {
-      position: 'absolute',
-      top: '0',
-      left: '0',
-      width: '0',
-      height: '0',
-      display: 'none',
-    });
-  }
-}
