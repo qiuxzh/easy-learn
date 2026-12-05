@@ -6,6 +6,7 @@ import { Home } from '@/pages/Home';
 import { PreviewPage } from '@/pages/PreviewPage';
 import { CardBrowser } from '@/components/CardBrowser';
 import { CardReview } from '@/components/CardReview';
+import { TabActivityProvider } from '@/components/layout/TabActivityContext';
 import { useTabsStore, type TabType } from '@/stores/tabs-store';
 
 /** 各 Tab 内容组件统一接收实例 ID 和必要参数。 */
@@ -26,7 +27,10 @@ const TAB_COMPONENTS: Record<TabType, ComponentType<TabContentProps>> = {
   preview: PreviewPage as ComponentType<TabContentProps>,
 };
 
-/** 渲染全部 Tab，切换时通过 hidden 保留组件内部状态。 */
+/**
+ * 渲染全部 Tab，切换时通过 hidden 保留组件内部状态。
+ * 隐藏的 Tab 仍在文档里：任何 window 级监听和尺寸测量都要先问 useTabActive，不能把量到的 0 当成事实。
+ */
 export const TabContent = memo(function TabContent(): ReactElement {
   const tabs = useTabsStore(s => s.tabs);
   const activeTabId = useTabsStore(s => s.activeTabId);
@@ -35,13 +39,16 @@ export const TabContent = memo(function TabContent(): ReactElement {
     <>
       {tabs.map(tab => {
         const Component = TAB_COMPONENTS[tab.type];
+        const active = tab.id === activeTabId;
         return (
-          <div key={tab.id} className={`h-full w-full ${tab.id === activeTabId ? '' : 'hidden'}`}>
-            <Component
-              tabId={tab.id}
-              groupId={tab.params?.groupId}
-              resourceId={tab.params?.resourceId}
-            />
+          <div key={tab.id} className={`h-full w-full ${active ? '' : 'hidden'}`}>
+            <TabActivityProvider active={active}>
+              <Component
+                tabId={tab.id}
+                groupId={tab.params?.groupId}
+                resourceId={tab.params?.resourceId}
+              />
+            </TabActivityProvider>
           </div>
         );
       })}

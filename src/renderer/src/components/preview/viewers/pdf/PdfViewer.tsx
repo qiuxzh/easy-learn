@@ -83,6 +83,8 @@ export const PdfViewer = memo(function PdfViewer({ detail }: { detail: ResourceD
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  /** 组件根节点：判断自己是否处在保活但不可见的 Tab 里。 */
+  const rootRef = useRef<HTMLDivElement>(null);
   /** 内容区尺寸：高度用于算可视页范围，宽度用于适应宽度（目录开合会改变它）。 */
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
 
@@ -343,6 +345,8 @@ export const PdfViewer = memo(function PdfViewer({ detail }: { detail: ResourceD
   useEffect(() => {
     if (mode !== 'page') return;
     const onKey = (event: KeyboardEvent): void => {
+      // display:none 的 Tab 里根节点没有布局盒，此时不响应，避免两个预览 Tab 互相翻页。
+      if (!rootRef.current?.getClientRects().length) return;
       const target = event.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA'].includes(target.tagName)) return;
       if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
@@ -372,7 +376,7 @@ export const PdfViewer = memo(function PdfViewer({ detail }: { detail: ResourceD
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col" style={rootStyle}>
+    <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={rootStyle}>
       <style>{buildPdfTextLayerCSS()}</style>
 
       <PdfToolbar

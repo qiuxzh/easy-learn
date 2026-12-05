@@ -36,6 +36,8 @@ export const EpubViewer = memo(function EpubViewer({
   const sections = docMeta?.sections ?? null;
   const toc = docMeta?.toc ?? null;
   const frameRef = useRef<HTMLIFrameElement>(null);
+  /** 组件根节点：判断自己是否处在保活但不可见的 Tab 里。 */
+  const rootRef = useRef<HTMLDivElement>(null);
   const objectUrlsRef = useRef<string[]>([]);
   const pendingFragmentRef = useRef<string | null>(null);
   const pendingScrollRef = useRef<number | null>(0);
@@ -296,6 +298,8 @@ export const EpubViewer = memo(function EpubViewer({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      // display:none 的 Tab 里根节点没有布局盒，此时不响应，避免两个预览 Tab 互相翻章。
+      if (!rootRef.current?.getClientRects().length) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -374,7 +378,7 @@ export const EpubViewer = memo(function EpubViewer({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={rootRef} className="flex h-full min-h-0 flex-col">
       <EpubToolbar
         tocOpen={tocOpen}
         onToggleToc={() => setTocOpen(value => !value)}

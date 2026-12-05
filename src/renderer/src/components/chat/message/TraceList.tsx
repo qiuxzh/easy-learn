@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useRef, useState, type ComponentType } fr
 import { cn } from '@/lib/utils';
 import { useForkBranch } from '@/hooks/use-fork-branch';
 import type { ChatTrace, UIMessage, UIMessageUser } from '@/types/chat-view';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { measureElement as readMeasuredSize, useVirtualizer } from '@tanstack/react-virtual';
+import { useTabActive } from '@/components/layout/TabActivityContext';
 import { UserMessage } from '../UserMessage';
 import type { ChatStatus } from './utils';
 import { ContextMessage } from './ContextMessage';
@@ -71,6 +72,7 @@ export const TraceList = memo(function TraceList({
   const { requestFork, forkDialog } = useForkBranch({ branchId, onForked });
   const viewportRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
+  const tabActive = useTabActive();
 
   const [activeCopyId, setActiveCopyId] = useState<string | null>(null);
   const [rawTraceIds, setRawTraceIds] = useState<Set<string>>(() => new Set());
@@ -115,6 +117,19 @@ export const TraceList = memo(function TraceList({
       const trace = traces[hasPreamble ? index - 1 : index];
       return trace?.id ?? `trace-${index}`;
     },
+    /**
+     * 隐藏的 Tab 里祖先没有布局盒，ResizeObserver 会把每一行报成 0；0 只说明这一行不在场，不是它的高度。
+     * 把 0 写进尺寸缓存会让总高度塌成 0，浏览器随即把 scrollTop 夹到 0，切回来就停在顶部。
+     */
+    measureElement: (element, entry, instance) => {
+      const size = readMeasuredSize(element, entry, instance);
+      if (size > 0) return size;
+      const index = instance.indexFromElement(element);
+      return (
+        instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
+        instance.options.estimateSize(index)
+      );
+    },
   });
 
   const handleViewportScroll = useCallback(() => {
@@ -131,11 +146,11 @@ export const TraceList = memo(function TraceList({
 
   const initialScrolledRef = useRef(false);
   useEffect(() => {
-    if (initialScrolledRef.current || rowCount === 0) return;
+    if (!tabActive || initialScrolledRef.current || rowCount === 0) return;
     initialScrolledRef.current = true;
     shouldAutoScrollRef.current = true;
     scrollToEnd();
-  }, [rowCount, scrollToEnd]);
+  }, [tabActive, rowCount, scrollToEnd]);
 
   // 新 user 消息强制跟随；assistant 流式更新只在贴底时跟随
   const lastNode = lastTrace
@@ -146,14 +161,14 @@ export const TraceList = memo(function TraceList({
   const lastNodeId = lastNode?.id;
 
   useEffect(() => {
-    if (!lastNodeId) return;
+    if (!tabActive || !lastNodeId) return;
     if (lastNode?.kind === 'user') {
       shouldAutoScrollRef.current = true;
       scrollToEnd();
       return;
     }
     if (shouldAutoScrollRef.current) scrollToEnd();
-  }, [lastNodeId, lastNode?.kind, scrollToEnd]);
+  }, [lastNodeId, lastNode?.kind, scrollToEnd, tabActive]);
 
   return (
     <>
