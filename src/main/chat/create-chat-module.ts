@@ -6,7 +6,7 @@ import type { LibraryService } from '@main/service/library/library-service';
 import type { ResourceReaderService } from '@main/service/library/resource-reader-service';
 import type { ResourceRetrievalService } from '@main/service/library/resource-retrieval-service';
 import type { CardModule } from '@main/service/create-card-module';
-import { createSessionStore } from '@main/agent/common-agent/session-manager';
+import { RepositorySessionPersistence } from '@main/agent/common-agent/session-persistence';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
 
 import { ChatService } from './chat-service';
@@ -60,13 +60,15 @@ export function createChatModule(deps: ChatModuleDeps): ChatModule {
     ...createFlashcardTools({ cardService: deps.cardModule.cardService }),
   ]);
 
+  const persistence = new RepositorySessionPersistence(
+    deps.repos.branchRepo,
+    deps.repos.sessionLogEntryRepo
+  );
+
   const chatService = new ChatService({
     branchRepo: deps.repos.branchRepo,
     chatRepo: deps.repos.chatRepo,
-    store: createSessionStore({
-      branchRepo: deps.repos.branchRepo,
-      entryRepo: deps.repos.sessionLogEntryRepo,
-    }),
+    persistence,
     attachmentService: deps.attachmentService,
     modelConfig: deps.modelConfig,
     events: deps.events,

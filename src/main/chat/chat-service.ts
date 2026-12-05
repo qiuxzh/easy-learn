@@ -32,7 +32,7 @@ import type { AttachmentService } from '@main/service/attachment-service';
 import { SessionRuntime } from '@main/agent/common-agent/session-runtime';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
 import { createSessionRuntime } from '@main/agent/common-agent/create-session-runtime';
-import type { SessionStore } from '@main/agent/common-agent/session-manager';
+import type { SessionPersistence } from '@main/agent/common-agent/session-persistence';
 import { ModelRuntime } from '@main/agent/model/model-runtime';
 import { buildChatSystemPrompt } from './system-prompts';
 import { SessionRuntimePool } from './session-runtime-pool';
@@ -78,7 +78,7 @@ export interface ChatServiceDeps {
   /** 对话行仓储。 */
   chatRepo: ChatRepo;
   /** 分支日志：读取、追加与回收。 */
-  store: SessionStore;
+  persistence: SessionPersistence;
   /** 附件服务：删除分支回收的附件、按 id 读图片字节。 */
   attachmentService: Pick<AttachmentService, 'deleteAttachments' | 'readImageBase64'>;
   /** 模型配置来源。 */
@@ -103,7 +103,7 @@ export class ChatService {
 
   private readonly branchRepo: BranchRepo;
   private readonly chatRepo: ChatRepo;
-  private readonly store: SessionStore;
+  private readonly persistence: SessionPersistence;
   private readonly attachmentService: Pick<
     AttachmentService,
     'deleteAttachments' | 'readImageBase64'
@@ -125,7 +125,7 @@ export class ChatService {
   constructor(deps: ChatServiceDeps) {
     this.branchRepo = deps.branchRepo;
     this.chatRepo = deps.chatRepo;
-    this.store = deps.store;
+    this.persistence = deps.persistence;
     this.attachmentService = deps.attachmentService;
     this.modelConfig = deps.modelConfig;
     this.events = deps.events;
@@ -204,7 +204,7 @@ export class ChatService {
     const activeBranch = this.branchRepo.findById(activeBranchId);
     if (!activeBranch) throw new DomainError('分支不存在');
 
-    const entries = this.store.load(activeBranch.id).entries;
+    const entries = this.persistence.load(activeBranch.id).entries;
     const runtime = this.runtimes.get(activeBranch.id);
     return {
       chat: this.toChatSummary(chat),
@@ -227,7 +227,7 @@ export class ChatService {
     if (!row) throw new DomainError('分支不存在');
 
     const runtime = this.runtimes.get(request.branchId);
-    const entries = this.store.load(request.branchId).entries;
+    const entries = this.persistence.load(request.branchId).entries;
     return {
       branch: this.toBranchSummary(row),
       entries,
@@ -255,7 +255,7 @@ export class ChatService {
   async deleteBranch(request: DeleteBranchRequest): Promise<void> {
     const branch = this.branchRepo.findById(request.branchId);
     await this.runtimes.disposeBranch(request.branchId);
-    const { attachmentIds } = this.store.drop(request.branchId);
+    const { attachmentIds } = this.persistence.drop(request.branchId);
     this.branchChatIds.delete(request.branchId);
     if (attachmentIds.length > 0) {
       await this.attachmentService.deleteAttachments(attachmentIds);
@@ -289,7 +289,7 @@ export class ChatService {
     const source = this.branchRepo.findById(request.sourceBranchId);
     if (!source) throw new DomainError('源分支不存在');
 
-    const { entries } = this.store.load(source.id);
+    const { entries } = this.persistence.load(source.id);
     if (!entries.some(entry => entry.id === request.forkEventId)) {
       throw new DomainError('找不到分叉点，请刷新后重试');
     }
@@ -544,7 +544,8 @@ export class ChatService {
     const runtime = createSessionRuntime({
       definition: this.definition,
       modelRuntime: this.modelRuntime,
-      sessionManager: this.store.open(branchId),
+      branchId,
+      persistence: this.persistence,
       readAttachment: id => this.attachmentService.readImageBase64(id),
     });
     runtime.subscribe(event => this.emitEvent(branchId, event));

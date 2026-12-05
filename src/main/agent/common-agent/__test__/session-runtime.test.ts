@@ -1,78 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { Type } from 'typebox';
-import type { AgentMessage } from '@shared/types/chat';
+import type { AgentMessage, AssistantMessage } from '@shared/types/chat';
 import type { ContextMessage } from '@shared/types/chat/context';
-import type { SessionLogEntry } from '@shared/types/chat/session';
-import type { SessionLogEntryAppend, SessionLogEntryEntity } from '@main/contracts/session';
-import type { SessionStore } from '../session-manager';
-import { SessionManager } from '../session-manager';
 import { Agent, createUserMessage, type AgentTool } from '../../core/agent';
 import { SessionRuntime } from '../session-runtime';
 import { createConvertToLlm } from '../util/convert-to-llm';
 import { createFauxStreamFn, fauxMessage, fauxToolCall } from '../../core/__test__/faux';
-
-/** 内存日志：只实现 message 与 run_end，够运行时落库用。 */
-function createMemoryStore(): SessionStore & { entries: SessionLogEntry[] } {
-  const entries: SessionLogEntry[] = [];
-
-  const store: SessionStore & { entries: SessionLogEntry[] } = {
-    entries,
-    open: () => new SessionManager('session-1', store),
-    load: () => ({
-      tipEventId: entries.length > 0 ? entries[entries.length - 1].id : null,
-      entries: [...entries],
-    }),
-    append: (input: SessionLogEntryAppend): SessionLogEntryEntity => {
-      if (input.kind === 'message') {
-        entries.push({
-          id: input.id,
-          parentId: input.parentId,
-          kind: 'message',
-          message: input.payload as AgentMessage,
-          source: input.source ?? undefined,
-          timestamp: input.now,
-        });
-      } else if (input.kind === 'run_end') {
-        entries.push({
-          id: input.id,
-          parentId: input.parentId,
-          kind: 'run_end',
-          ...(input.payload as {
-            runId: string;
-            status: 'completed' | 'aborted' | 'error';
-            startedAt: number;
-            endedAt: number;
-            assistantEntryId?: string;
-            errorMessage?: string;
-          }),
-          source: input.source ?? undefined,
-          timestamp: input.now,
-        });
-      }
-      return {
-        id: input.id,
-        parentId: input.parentId,
-        kind: input.kind,
-        payload: input.payload,
-        source: input.source,
-        createdAt: input.now,
-      };
-    },
-    drop: () => ({ count: 0, attachmentIds: [] }),
-  };
-
-  return store;
-}
+import { RepositorySessionPersistence } from '../session-persistence';
+import { buildSessionProjection } from '../util/session-projection';
+import { createFakeSessionRepos, type FakeSessionRepos } from './fake-session-repos';
 
 function createRuntime(stream: ReturnType<typeof createFauxStreamFn>, tools: AgentTool[] = []) {
-  const store = createMemoryStore();
-  const sessionManager = new SessionManager('session-1', store);
+  const repos = createFakeSessionRepos();
+  repos.branchRepo.create({
+    id: 'session-1',
+    title: 'session-1',
+    kind: 'chat',
+    now: 1,
+  });
+  const persistence = new RepositorySessionPersistence(repos.branchRepo, repos.entryRepo);
   const agent = new Agent({
     streamFn: stream,
     convertToLlm: createConvertToLlm({ supportsImage: false }),
     initialState: { systemPrompt: '', tools },
   });
-  return { store, runtime: new SessionRuntime({ agent, sessionManager }), stream };
+  return {
+    repos,
+    persistence,
+    runtime: new SessionRuntime({ agent, branchId: 'session-1', persistence }),
+    stream,
+  };
 }
 
 function setup() {
@@ -102,23 +59,20 @@ const contextMessage: ContextMessage = {
   timestamp: 10,
 };
 
-function rolesOf(store: { entries: SessionLogEntry[] }): string[] {
-  return store.entries
-    .filter(entry => entry.kind === 'message')
-    .map(entry => (entry.kind === 'message' ? entry.message.role : ''));
+function rolesOf(repos: FakeSessionRepos): string[] {
+  return [...repos.entryRepo.entries.values()]
+    .filter(row => row.kind === 'message')
+    .map(row => (row.payload as AgentMessage).role);
 }
 
 describe('SessionRuntime 变换安装', () => {
   it('安装的 run 变换落在用户消息之后，再请求模型', async () => {
-    const { store, runtime } = setup();
+    const { repos, runtime } = setup();
     runtime.useTransforms({ run: ({ messages }) => [...messages, contextMessage] });
 
     await runtime.prompt('问题');
 
-    expect(rolesOf(store)).toEqual(['user', 'context', 'assistant']);
-    const messages = store.entries.filter(entry => entry.kind === 'message');
-    expect(messages[0].source).toEqual({ kind: 'user' });
-    expect(messages[1].source).toEqual({ kind: 'context' });
+    expect(rolesOf(repos)).toEqual(['user', 'context', 'assistant']);
   });
 
   it('模型在第一次请求里就能看到上下文，且在用户消息之后', async () => {
@@ -166,15 +120,15 @@ describe('SessionRuntime 变换安装', () => {
   });
 
   it('没有安装变换时只落用户消息', async () => {
-    const { store, runtime } = setup();
+    const { repos, runtime } = setup();
 
     await runtime.prompt('问题');
 
-    expect(rolesOf(store)).toEqual(['user', 'assistant']);
+    expect(rolesOf(repos)).toEqual(['user', 'assistant']);
   });
 
   it('turn 变换能在第 2 个 turn 注入：日志、状态、请求三者一致', async () => {
-    const { store, runtime, stream } = setupToolRun();
+    const { repos, runtime, stream } = setupToolRun();
     runtime.useTransforms({
       run: ({ messages }) => [
         ...messages,
@@ -192,7 +146,7 @@ describe('SessionRuntime 变换安装', () => {
     await runtime.prompt('问题');
 
     const expectedRoles = ['user', 'context', 'assistant', 'toolResult', 'context', 'assistant'];
-    expect(rolesOf(store)).toEqual(expectedRoles);
+    expect(rolesOf(repos)).toEqual(expectedRoles);
     expect(runtime.messages.map(message => message.role)).toEqual(expectedRoles);
 
     const secondRequestUsers = stream.contexts[1].messages.filter(
@@ -205,14 +159,14 @@ describe('SessionRuntime 变换安装', () => {
   });
 
   it('prompt 可以一次接收用户消息与上下文消息，按顺序落库', async () => {
-    const { store, runtime, stream } = setup();
+    const { repos, runtime, stream } = setup();
 
     await runtime.prompt([
       createUserMessage('问题'),
       { role: 'context', name: 'resource-binding', content: '绑定了资料', timestamp: 2 },
     ]);
 
-    expect(rolesOf(store)).toEqual(['user', 'context', 'assistant']);
+    expect(rolesOf(repos)).toEqual(['user', 'context', 'assistant']);
     expect(stream.contexts[0].messages[1].content).toContain('绑定了资料');
   });
 
@@ -248,26 +202,31 @@ describe('SessionRuntime 变换安装', () => {
   });
 
   it('压缩摘要以裸 user 消息进入状态与请求，不带外壳', async () => {
-    const store = createMemoryStore();
-    store.entries.push(
-      {
-        kind: 'compaction',
-        id: 'c1',
-        timestamp: 1,
+    const repos = createFakeSessionRepos();
+    repos.branchRepo.create({
+      id: 'session-1',
+      title: 'session-1',
+      kind: 'chat',
+      now: 1,
+    });
+    const persistence = new RepositorySessionPersistence(repos.branchRepo, repos.entryRepo);
+    persistence.append('session-1', {
+      kind: 'compaction',
+      payload: {
         summary: '早前对话的摘要',
         firstKeptEventId: 'u1',
         tokensBefore: 100,
       },
-      {
-        id: 'u1',
-        parentId: 'c1',
-        kind: 'message',
-        message: { role: 'user', content: '旧问题', timestamp: 2 },
-        source: { kind: 'user' },
+    });
+    persistence.append('session-1', {
+      kind: 'message',
+      payload: {
+        role: 'user',
+        content: '旧问题',
         timestamp: 2,
-      }
-    );
-    const sessionManager = new SessionManager('session-1', store);
+      },
+    });
+
     const stream = createFauxStreamFn([fauxMessage('回答')]);
     const agent = new Agent({
       streamFn: stream,
@@ -275,21 +234,25 @@ describe('SessionRuntime 变换安装', () => {
       initialState: {
         systemPrompt: '',
         tools: [],
-        messages: sessionManager.buildProjection().messages,
+        messages: buildSessionProjection(persistence.load('session-1').entries).messages,
       },
     });
-    const runtime = new SessionRuntime({ agent, sessionManager });
+    const runtime = new SessionRuntime({
+      agent,
+      branchId: 'session-1',
+      persistence,
+    });
 
     await runtime.prompt('新问题');
 
-    const summary = { role: 'user', content: '早前对话的摘要', timestamp: 1 };
-    expect(runtime.messages[0]).toEqual(summary);
-    expect(stream.contexts[0].messages[0]).toEqual(summary);
+    const summary = { role: 'user', content: '早前对话的摘要' };
+    expect(runtime.messages[0]).toMatchObject(summary);
+    expect(stream.contexts[0].messages[0]).toMatchObject(summary);
     expect(String(stream.contexts[0].messages[0].content)).not.toContain('system-reminder');
   });
 
   it('变换抛错只丢自己的产出，本轮照常完成', async () => {
-    const { store, runtime } = setup();
+    const { repos, runtime } = setup();
     runtime.useTransforms({
       run: () => {
         throw new Error('boom');
@@ -298,12 +261,15 @@ describe('SessionRuntime 变换安装', () => {
 
     await runtime.prompt('问题');
 
-    expect(rolesOf(store)).toEqual(['user', 'assistant']);
-    const assistant = store.entries.filter(entry => entry.kind === 'message').at(-1);
+    expect(rolesOf(repos)).toEqual(['user', 'assistant']);
+    const assistant = [...repos.entryRepo.entries.values()]
+      .filter(row => row.kind === 'message')
+      .at(-1);
     expect(assistant?.kind).toBe('message');
-    if (assistant?.kind !== 'message' || assistant.message.role !== 'assistant') {
+    const message = assistant?.payload as AssistantMessage | undefined;
+    if (message?.role !== 'assistant') {
       throw new Error('最后一条应为助手消息');
     }
-    expect(assistant.message.stopReason).toBe('stop');
+    expect(message.stopReason).toBe('stop');
   });
 });

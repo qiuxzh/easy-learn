@@ -7,7 +7,8 @@ import type { Model } from '../model/types';
 import type { AgentDefinition } from './agent-definition';
 import { SessionRuntime } from './session-runtime';
 import { createConvertToLlm } from './util/convert-to-llm';
-import type { SessionManager } from './session-manager';
+import type { SessionPersistence } from './session-persistence';
+import { buildSessionProjection } from './util/session-projection';
 
 /** Agent 初始状态中由会话决定的字段。 */
 type AgentInitialState = Partial<
@@ -18,8 +19,10 @@ type AgentInitialState = Partial<
 export interface CreateSessionRuntimeOptions {
   /** 品类定义，决定系统提示与工具集。 */
   definition: AgentDefinition;
-  /** 已建好的会话日志视图，由调用方按自己的仓储装配。 */
-  sessionManager: SessionManager;
+  /** 该运行时对应的分支 id。 */
+  branchId: string;
+  /** 分支日志的持久化入口。 */
+  persistence: SessionPersistence;
   /** 模型配置运行时，提供模型查询与流式实现。 */
   modelRuntime: ModelRuntime;
   /** 指定模型；省略时按"日志记录 → 配置默认"取。 */
@@ -37,9 +40,9 @@ export interface CreateSessionRuntimeOptions {
  * 新建与重建是同一条路径——日志为空即新建，有日志则按日志回放上下文与运行期设置。
  */
 export function createSessionRuntime(options: CreateSessionRuntimeOptions): SessionRuntime {
-  const { definition, modelRuntime, sessionManager } = options;
+  const { definition, modelRuntime, branchId, persistence } = options;
   // 投影不含压缩摘要；摘要由 SessionRuntime 在请求期注入
-  const projection = sessionManager.buildProjection();
+  const projection = buildSessionProjection(persistence.load(branchId).entries);
 
   // 模型优先级：显式指定 → 日志中最近变更 → 配置默认模型
   const model =
@@ -74,5 +77,5 @@ export function createSessionRuntime(options: CreateSessionRuntimeOptions): Sess
     }),
   });
 
-  return new SessionRuntime({ agent, sessionManager });
+  return new SessionRuntime({ agent, branchId, persistence });
 }

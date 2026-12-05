@@ -1,5 +1,3 @@
-import type { MessageSource } from '@shared/types/chat/session';
-
 /** 会话日志里一条事件的种类。 */
 export type SessionLogEntryKind =
   | 'message'
@@ -51,8 +49,6 @@ export interface SessionLogEntryEntity {
   kind: SessionLogEntryKind;
   /** 该种类专属字段，结构由 agent 层解释。 */
   payload: unknown;
-  /** 消息来源；非 message 事件为 null。 */
-  source: MessageSource | null;
   /** 创建时间，Unix 毫秒。 */
   createdAt: number;
 }
@@ -86,14 +82,10 @@ export interface SessionLogEntryAppend {
   sessionId: string;
   /** 事件 id，由调用方生成。 */
   id: string;
-  /** 上一个事件。 */
-  parentId: string | null;
   /** 事件种类。 */
   kind: SessionLogEntryKind;
   /** 该种类专属字段。 */
   payload: unknown;
-  /** 消息来源；非 message 事件传 null。 */
-  source: MessageSource | null;
   /** 当前时刻，Unix 毫秒。 */
   now: number;
 }

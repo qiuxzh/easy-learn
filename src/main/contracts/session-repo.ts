@@ -23,8 +23,12 @@ export interface BranchRepo {
   updateTitle(input: { id: string; title: string }): void;
   /** 取分支当前末端；空分支返回 null。 */
   findTipEventId(id: string): string | null;
-  /** 是否还有分支把该事件当作末端。 */
-  existsByTipEventId(tipEventId: string): boolean;
+  /**
+   * 是否还有别的分支把该事件当作末端。
+   *
+   * @param excludeBranchId 删除分支时传被删分支自身，避免把自身算成引用
+   */
+  existsByTipEventId(tipEventId: string, excludeBranchId?: string): boolean;
   /**
    * 删除分支并回收给定的事件，同一事务。
    *
@@ -44,12 +48,14 @@ export interface SessionLogEntryRepo {
   /** 某个事件的直接子节点 id，用于分叉点判断与可达性回收。 */
   listChildIds(parentId: string): string[];
   /**
-   * 追加事件并把分支引用移到它上面，同一事务。
+   * 在分支当前末端追加事件并把分支引用移到它上面，同一事务。
+   *
+   * 父指针由实现从分支行读取，调用方不需要维护 tip。
    *
    * @returns 落库后的事件
    * @throws 分支不存在，事务整体回滚，避免留下没有分支引用的孤儿事件
    */
-  appendAndMoveTip(input: SessionLogEntryAppend): SessionLogEntryEntity;
+  appendToTip(input: SessionLogEntryAppend): SessionLogEntryEntity;
   /** 删除若干事件，用于可达性回收。 */
   deleteByIds(ids: string[]): void;
 }

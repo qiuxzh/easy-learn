@@ -8,7 +8,8 @@ import type {
 import { randomUUID } from 'node:crypto';
 import { Agent, createUserMessage } from '../core/agent';
 import type { PreRunHook, PreTurnHook } from '../core/types';
-import { SessionManager } from './session-manager';
+import type { SessionPersistence } from './session-persistence';
+import { buildSessionContext, buildSessionProjection } from './util/session-projection';
 import {
   CompactionPreparation,
   CompactionResult,
@@ -55,8 +56,10 @@ function toUiAssistantEvent(
 interface SessionRuntimeOptions {
   /** 已经装配好的内核 Agent，由组装层（createSessionRuntime）产出。 */
   agent: Agent;
-  /** 该会话的日志管理器，唯一实例。 */
-  sessionManager: SessionManager;
+  /** 该运行时对应的分支 id。 */
+  branchId: string;
+  /** 分支日志的持久化入口。 */
+  persistence: SessionPersistence;
 }
 
 /**
@@ -75,12 +78,14 @@ export interface SessionTransforms {
  * 会话运行时：把装配好的内核 Agent 与持久化日志绑在一起。
  * 只负责跑——订阅事件、落库、prompt/abort、维护运行期设置；
  * 模型选择、系统提示与工具集由组装层（createSessionRuntime）决定。
- * 一个 sessionId 同时只应存在一个实例，由外部池保证唯一。
+ * 一个 branchId 同时只应存在一个实例，由外部池保证唯一。
  */
 export class SessionRuntime {
   /** 内核 Agent，状态与消息记录从它读取。 */
   readonly agent: Agent;
-  readonly sessionManager: SessionManager;
+  /** 该运行时对应的分支 id。 */
+  readonly branchId: string;
+  private readonly persistence: SessionPersistence;
 
   /** 事件订阅者，由池 / IPC 层注册。 */
   private readonly listeners = new Set<(event: ChatFeedEvent) => Promise<void> | void>();
@@ -106,7 +111,8 @@ export class SessionRuntime {
 
   constructor(options: SessionRuntimeOptions) {
     this.agent = options.agent;
-    this.sessionManager = options.sessionManager;
+    this.branchId = options.branchId;
+    this.persistence = options.persistence;
     // 用箭头函数包一层：内核按普通函数调用监听器，方法引用会丢失 this
     this._unsubscribeAgent = this.agent.subscribe(event => this._handleAgentEvent(event));
     this._initNextTurnRefresh();
@@ -211,12 +217,15 @@ export class SessionRuntime {
       // 消息 id 在 message_start 生成，落库时直接复用，前端无需再替换节点
       const messageId = this._streamingMessageId ?? randomUUID();
       this._streamingMessageId = undefined;
-      const entryId = this.sessionManager.appendMessage(message, messageId);
+      const entry = this.persistence.append(this.branchId, {
+        kind: 'message',
+        payload: message,
+        id: messageId,
+      });
       if (message.role === 'assistant' && this._run) {
-        this._run.assistantEntryId = entryId;
+        this._run.assistantEntryId = entry.id;
       }
-      const entry = this.sessionManager.getEntry(entryId);
-      if (entry) await this._emitLog(entry);
+      await this._emitLog(entry);
       return;
     }
 
@@ -283,16 +292,18 @@ export class SessionRuntime {
     this._isAgentRunActive = false;
     if (!run) return;
 
-    const entryId = this.sessionManager.appendRunEnd({
-      runId: run.runId,
-      status,
-      startedAt: run.startedAt,
-      endedAt: Date.now(),
-      assistantEntryId: run.assistantEntryId,
-      errorMessage,
+    const entry = this.persistence.append(this.branchId, {
+      kind: 'run_end',
+      payload: {
+        runId: run.runId,
+        status,
+        startedAt: run.startedAt,
+        endedAt: Date.now(),
+        assistantEntryId: run.assistantEntryId,
+        errorMessage,
+      },
     });
-    const entry = this.sessionManager.getEntry(entryId);
-    if (entry) await this._emitLog(entry);
+    await this._emitLog(entry);
   }
 
   /** 解除对内核 Agent 的事件订阅。 */
@@ -324,16 +335,6 @@ export class SessionRuntime {
     return this.agent.state.messages;
   }
 
-  /** 当前会话 id。 */
-  get sessionId(): string {
-    return this.sessionManager.sessionId;
-  }
-
-  /** 当前分支的会话日志，根 → 末端。 */
-  getEntries(): readonly SessionLogEntry[] {
-    return this.sessionManager.getEntries();
-  }
-
   /**
    * 设置会话思考级别，自下一次运行起生效。
    * 创建会话时不落库；之后只有真正变化才追加 thinking_change。
@@ -343,9 +344,11 @@ export class SessionRuntime {
       return;
     }
     this.agent.setThinkingLevel(thinkingLevel);
-    const eventId = this.sessionManager.appendThinkingChange(thinkingLevel);
-    const event = this.sessionManager.getEntry(eventId);
-    if (event) void this._emitLog(event);
+    const entry = this.persistence.append(this.branchId, {
+      kind: 'thinking_change',
+      payload: { thinkingLevel },
+    });
+    void this._emitLog(entry);
   }
 
   /**
@@ -358,9 +361,11 @@ export class SessionRuntime {
       return;
     }
     this.agent.setModel(model);
-    const eventId = this.sessionManager.appendModelChange(model.provider, model.id);
-    const event = this.sessionManager.getEntry(eventId);
-    if (event) void this._emitLog(event);
+    const entry = this.persistence.append(this.branchId, {
+      kind: 'model_change',
+      payload: { provider: model.provider, modelId: model.id },
+    });
+    void this._emitLog(entry);
   }
 
   /**
@@ -471,7 +476,8 @@ export class SessionRuntime {
     const model = this.model;
     if (!model) return false;
 
-    const preparation = prepareCompaction([...this.sessionManager.getEntries()], settings);
+    const entries = this.persistence.load(this.branchId).entries;
+    const preparation = prepareCompaction([...entries], settings);
     // 没有可摘要的内容（日志为空 / 末尾已是压缩标记 / 保留区已覆盖全部），不表演一次空压缩
     if (!preparation) return false;
 
@@ -501,9 +507,7 @@ export class SessionRuntime {
 
       if (signal.aborted) return emitAborted();
 
-      const tokensBefore = estimateContextTokens(
-        this.sessionManager.buildContext().messages
-      ).tokens;
+      const tokensBefore = estimateContextTokens(buildSessionContext(entries).messages).tokens;
       await this._commitCompaction(preparation, summary, tokensBefore);
       // 成功时只落 compaction 记录，不再发同语义的 compaction_end
       return true;
@@ -538,15 +542,17 @@ export class SessionRuntime {
     tokensBefore: number
   ): Promise<CompactionResult> {
     const { firstKeptEventId } = preparation;
-    const eventId = this.sessionManager.appendCompaction({
-      ...summary,
-      firstKeptEventId,
-      tokensBefore,
+    const entry = this.persistence.append(this.branchId, {
+      kind: 'compaction',
+      payload: {
+        ...summary,
+        firstKeptEventId,
+        tokensBefore,
+      },
     });
-    const entry = this.sessionManager.getEntry(eventId);
-    if (entry) await this._emitLog(entry);
+    await this._emitLog(entry);
 
-    const projection = this.sessionManager.buildProjection();
+    const projection = buildSessionProjection(this.persistence.load(this.branchId).entries);
     this.agent.replaceMessages(projection.messages);
 
     return {

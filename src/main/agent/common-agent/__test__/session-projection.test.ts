@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { AgentMessage } from '@shared/types/chat';
 import type {
   SessionLogCompaction,
-  MessageSource,
   SessionLogEntry,
   SessionLogMessage,
 } from '@shared/types/chat/session';
@@ -12,7 +11,7 @@ import {
   buildSessionProjection,
   getLatestCompaction,
   sessionLogEntryToContextMessages,
-} from '../session-manager';
+} from '../util/session-projection';
 
 const userMessage: AgentMessage = {
   role: 'user',
@@ -30,13 +29,8 @@ const assistantMessage: AgentMessage = {
   timestamp: 2,
 };
 
-function messageEvent(
-  id: string,
-  message: AgentMessage,
-  timestamp: number,
-  source?: MessageSource
-): SessionLogMessage {
-  return { kind: 'message', id, timestamp, message, source };
+function messageEvent(id: string, message: AgentMessage, timestamp: number): SessionLogMessage {
+  return { kind: 'message', id, timestamp, message };
 }
 
 /** 构造一条带压缩标记的日志：压缩点保留 a2 及其之后的消息。 */
@@ -50,14 +44,14 @@ function compactedEvents(): SessionLogEntry[] {
     tokensBefore: 100,
   };
   return [
-    messageEvent('u1', userMessage, 1, { kind: 'user' }),
+    messageEvent('u1', userMessage, 1),
     messageEvent('a1', assistantMessage, 2),
     messageEvent('a2', assistantMessage, 3),
     compaction,
   ];
 }
 
-describe('SessionManager 投影', () => {
+describe('会话投影', () => {
   it('压缩摘要作为普通用户消息排在最前，随后是保留区', () => {
     const projection = buildSessionProjection(compactedEvents());
     expect(projection.messages).toEqual([
@@ -100,8 +94,8 @@ describe('SessionManager 投影', () => {
       timestamp: 2,
     };
     const events: SessionLogEntry[] = [
-      messageEvent('u1', userMessage, 1, { kind: 'user' }),
-      messageEvent('ctx1', contextMessage, 2, { kind: 'context' }),
+      messageEvent('u1', userMessage, 1),
+      messageEvent('ctx1', contextMessage, 2),
       messageEvent('a1', assistantMessage, 3),
     ];
     expect(buildSessionProjection(events).messages).toEqual([

@@ -26,9 +26,6 @@ export interface CompactionResult {
   usage?: Usage;
 }
 
-/** 消息来源。人类输入与调用方注入的上下文分开，后者默认不进 UI、不进内核状态。 */
-export type MessageSource = { kind: 'user' } | { kind: 'context' };
-
 /** 会话日志中一条记录的公共字段。 */
 export interface SessionLogEntryBase {
   /** 记录种类判别字段，取值见 SessionLogEntry 的各成员。 */
@@ -37,8 +34,6 @@ export interface SessionLogEntryBase {
   id: string;
   /** 上一个事件；null 表示分支根。 */
   parentId?: string | null;
-  /** 来源，仅 message 事件使用。 */
-  source?: MessageSource;
   /** 创建时间，Unix 毫秒。 */
   timestamp: number;
 }

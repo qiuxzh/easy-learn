@@ -7,7 +7,7 @@ import type { Model } from '@main/agent/model/types';
 import {
   getLatestCompaction,
   sessionLogEntryToContextMessages,
-} from '@main/agent/common-agent/session-manager';
+} from '@main/agent/common-agent/util/session-projection';
 
 /**
  * 上下文压缩：把最老的一段对话交给 LLM 压成一份结构化摘要，用一条 compaction entry 顶替它们，

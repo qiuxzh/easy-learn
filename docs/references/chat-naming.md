@@ -59,9 +59,13 @@ RenameSessionRequest / DeleteSessionRequest
 ForkSessionRequest / ForkSessionResult
 openSession / renameSession / deleteSession / forkSession
 Chat_OpenSession / Chat_RenameSession / Chat_DeleteSession / Chat_ForkSession
+SessionStore
+SessionManager
 ```
 
 分支摘要统一用 `BranchSummary`，分支运行态快照用 `BranchRunState`。`SessionSummary` 不再存在。
+
+分支日志持久化统一用 `SessionPersistence`（接口）与 `RepositorySessionPersistence`（仓储实现）；`SessionStore` / `SessionManager` 不再存在。
 
 ## 前端控制器
 
@@ -96,7 +100,7 @@ const session = useChat();
 ```text
 SessionRuntime
 SessionRuntimePool
-SessionStore
+SessionPersistence
 SessionLogEntry
 sessionsMap
 activeSessionId
@@ -109,7 +113,7 @@ session_event
 含义约定：
 
 - `SessionRuntime` / `SessionRuntimePool`：按 branchId 管理的分支运行时。
-- `SessionStore` / `SessionLogEntry`：分支事件日志的持久化层。
+- `SessionPersistence` / `SessionLogEntry`：分支事件日志的持久化入口与记录模型；`RepositorySessionPersistence` 是基于两个仓储的实现。
 - `sessionsMap`：前端的分支视图表，key 是 branchId。
 - `activeSessionId`：当前分支 id。
 - `switchSession` / `loadSession`：切换、加载分支。

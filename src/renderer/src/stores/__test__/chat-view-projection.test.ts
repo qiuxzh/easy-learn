@@ -25,7 +25,6 @@ function userEntry(id: string, timestamp: number): SessionLogEntry {
     kind: 'message',
     id,
     timestamp,
-    source: { kind: 'user' },
     message: {
       role: 'user',
       content: '你好',
@@ -311,7 +310,6 @@ describe('chat-view-projection', () => {
       kind: 'message',
       id: 'u1',
       timestamp: 1,
-      source: { kind: 'user' },
       message: {
         role: 'user',
         content: '你好',

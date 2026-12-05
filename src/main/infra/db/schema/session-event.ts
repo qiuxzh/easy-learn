@@ -1,4 +1,3 @@
-import type { MessageSource } from '@shared/types/chat/session';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -21,8 +20,6 @@ export const sessionEventTable = sqliteTable('session_event', {
     .$defaultFn(() => Date.now()),
   /** 该种类专属字段的 JSON，具体结构由 agent 层的 SessionLogEntry 决定。 */
   payload: text({ mode: 'json' }).$type<unknown>().notNull(),
-  /** 消息来源；非 message 事件为空。 */
-  source: text({ mode: 'json' }).$type<MessageSource>(),
 });
 
 export type SessionLogEntryRow = typeof sessionEventTable.$inferSelect;
@@ -34,8 +31,7 @@ CREATE TABLE IF NOT EXISTS session_event (
   parent_id TEXT,
   kind TEXT NOT NULL,
   created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER) * 1000),
-  payload TEXT NOT NULL,
-  source TEXT
+  payload TEXT NOT NULL
 );
 `;
 

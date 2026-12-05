@@ -1,4 +1,4 @@
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import type { DbHandle } from '@main/infra/db/connection';
 import { sessionBranchTable, sessionEventTable } from '@main/infra/db/schema';
 import type { SessionBranchRow } from '@main/infra/db/schema';
@@ -83,11 +83,18 @@ export function createBranchRepo(handle: DbHandle): BranchRepo {
       return row?.tipEventId ?? null;
     },
 
-    existsByTipEventId: tipEventId =>
+    existsByTipEventId: (tipEventId, excludeBranchId) =>
       handle.db
         .select({ id: sessionBranchTable.id })
         .from(sessionBranchTable)
-        .where(eq(sessionBranchTable.tipEventId, tipEventId))
+        .where(
+          excludeBranchId
+            ? and(
+                eq(sessionBranchTable.tipEventId, tipEventId),
+                ne(sessionBranchTable.id, excludeBranchId)
+              )
+            : eq(sessionBranchTable.tipEventId, tipEventId)
+        )
         .limit(1)
         .get() !== undefined,
 
