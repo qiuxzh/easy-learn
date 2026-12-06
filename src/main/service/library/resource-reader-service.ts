@@ -9,6 +9,7 @@ import type {
   PdfTocItem,
   ResourceFormat,
 } from '@shared/types/library';
+import { decodeTextBytes } from '@shared/utils/text-encoding';
 import type { Paths } from '@main/paths';
 import { DomainError } from '@main/domain-error';
 import { log } from '@main/logging';
@@ -360,6 +361,8 @@ export class ResourceReaderService {
   /**
    * 读取 Markdown / 纯文本全文。
    *
+   * 编码按 BOM / UTF-8 / GB18030 推断，换行统一成 `\n`，与 viewer 里看到的一致。
+   *
    * @throws 资料不是 Markdown/纯文本、文件缺失或读取失败时抛出
    */
   async readTextResource(resourceId: string): Promise<TextResourceContent> {
@@ -368,9 +371,10 @@ export class ResourceReaderService {
       throw new DomainError('该资料不是 Markdown 或纯文本文件');
     }
 
-    let raw: string;
+    let text: string;
     try {
-      raw = await fs.promises.readFile(this.resolveBlob(resource), 'utf8');
+      const bytes = await fs.promises.readFile(this.resolveBlob(resource));
+      text = decodeTextBytes(bytes).replace(/\r\n?/g, '\n');
     } catch (error) {
       throw new DomainError(`无法读取文件：${describeError(error)}`);
     }
@@ -378,7 +382,7 @@ export class ResourceReaderService {
     return {
       resourceId,
       name: resource.name,
-      text: raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'),
+      text,
     };
   }
 

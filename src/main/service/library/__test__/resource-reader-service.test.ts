@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ResourceEntity } from '@main/contracts/resource';
 import type { ResourceOcrPage } from '@main/contracts/resource-ocr';
 import type { AttachmentService } from '@main/service/attachment-service';
 import type { Paths } from '@main/paths';
@@ -12,17 +13,21 @@ import {
   createRepo,
   createTestPaths,
   prepareLibraryFiles,
+  resource,
 } from './resource-fixtures';
 import { ResourceReaderService } from '../resource-reader-service';
 
 let rootDir: string;
 let paths: Paths;
 
-function createService(ocrPages: ResourceOcrPage[] = []): {
+function createService(
+  ocrPages: ResourceOcrPage[] = [],
+  extraEntities: ResourceEntity[] = []
+): {
   service: ResourceReaderService;
   docMeta: Map<string, string>;
 } {
-  const entities = createEntities();
+  const entities = [...createEntities(), ...extraEntities];
   const docMeta = new Map<string, string>([['pdf1', PDF_DOC_META]]);
   const repo = createRepo(entities, docMeta);
   const attachmentService = { storeImages: async () => [] } as unknown as AttachmentService;
@@ -61,6 +66,31 @@ describe('ResourceReaderService 文本读取', () => {
     const result = await service.readTextResource('txt1');
 
     expect(result.text).toBe('纯文本内容。\n');
+  });
+
+  it('GBK 编码的纯文本按 GB18030 解码', async () => {
+    // GBK「你好」+ 换行：UTF-8 严格解码必失败，只有走 GB18030 兜底才对。
+    fs.writeFileSync(
+      path.join(paths.libraryDir, 'txt-gbk.txt'),
+      Buffer.from([0xc4, 0xe3, 0xba, 0xc3, 0x0a])
+    );
+
+    const { service } = createService(
+      [],
+      [
+        resource({
+          id: 'txt-gbk',
+          name: 'GBK.txt',
+          format: 'txt',
+          blobPath: 'library/txt-gbk.txt',
+          sizeBytes: 5,
+        }),
+      ]
+    );
+
+    const result = await service.readTextResource('txt-gbk');
+
+    expect(result.text).toBe('你好\n');
   });
 
   it('非 Markdown/纯文本格式拒绝读取', async () => {

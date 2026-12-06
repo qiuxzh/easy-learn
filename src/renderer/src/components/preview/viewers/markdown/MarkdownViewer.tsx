@@ -17,16 +17,18 @@ import { cjk } from '@streamdown/cjk';
 import { createCodePlugin } from '@streamdown/code';
 import { createMathPlugin } from '@streamdown/math';
 import type { ResourceDetailDTO } from '@shared/types/library';
+import { decodeTextBytes } from '@shared/utils/text-encoding';
 import { cn } from '@/lib/utils';
 import {
   MarkdownOutline,
   type MarkdownHeading,
 } from '@/components/preview/viewers/markdown/MarkdownOutline';
-import {
-  MarkdownToolbar,
-  type MarkdownFontSize,
-  type MarkdownReadingWidth,
-} from '@/components/preview/viewers/markdown/MarkdownToolbar';
+import { MarkdownToolbar } from '@/components/preview/viewers/markdown/MarkdownToolbar';
+import type {
+  DocumentFontSize,
+  DocumentReadingWidth,
+} from '@/components/preview/viewers/shared/DocumentTypography';
+import { PAPER_SURFACE_CLASS } from '@/components/preview/viewers/shared/reading-surface';
 
 /** 表格里的最后一个单元格不画底边，避免和纸张边缘叠成双线。 */
 const NO_LAST_ROW_BORDER = '[&_tr:last-child_td]:border-b-0';
@@ -158,8 +160,8 @@ const ACTIVE_HEADING_OFFSET = 88;
 
 /** 纸张与正文的排版；代码块/表格的横向溢出都收在纸张内。 */
 const ARTICLE_CLASS = cn(
-  'mx-auto my-6 min-w-0 max-w-full rounded-xs border border-stroke-3 bg-card px-8 py-8',
-  'leading-[1.85] text-foreground shadow-card',
+  PAPER_SURFACE_CLASS,
+  'leading-[1.85] text-foreground',
   '[&_li>p]:my-0 [&_li>p]:inline',
   '[&_img]:my-3 [&_img]:max-w-full [&_img]:rounded-sm',
   // Streamdown 自带 header + 操作按钮 + 代码体三层结构；这里收成一张卡片，避免三层边框叠加。
@@ -228,8 +230,8 @@ export const MarkdownViewer = memo(function MarkdownViewer({
 }): ReactElement {
   const [loadResult, setLoadResult] = useState<LoadResult | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
-  const [fontSize, setFontSize] = useState<MarkdownFontSize>(16);
-  const [readingWidth, setReadingWidth] = useState<MarkdownReadingWidth>(800);
+  const [fontSize, setFontSize] = useState<DocumentFontSize>(16);
+  const [readingWidth, setReadingWidth] = useState<DocumentReadingWidth>(800);
   const [headings, setHeadings] = useState<MarkdownHeading[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -253,11 +255,16 @@ export const MarkdownViewer = memo(function MarkdownViewer({
     void fetch(url, { signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.text();
+        return response.arrayBuffer();
       })
-      .then(text => {
+      .then(buffer => {
         if (controller.signal.aborted) return;
-        setLoadResult({ url, status: 'ready', content: text, error: null });
+        setLoadResult({
+          url,
+          status: 'ready',
+          content: decodeTextBytes(new Uint8Array(buffer)),
+          error: null,
+        });
       })
       .catch(reason => {
         if (controller.signal.aborted) return;

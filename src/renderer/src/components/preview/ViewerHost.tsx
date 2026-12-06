@@ -4,6 +4,7 @@ import type { ResourceDetailDTO } from '@shared/types/library';
 import { EpubViewer } from './viewers/epub/EpubViewer';
 import { MarkdownViewer } from './viewers/markdown/MarkdownViewer';
 import { PdfViewer } from './viewers/pdf/PdfViewer';
+import { TxtViewer } from './viewers/txt/TxtViewer';
 
 /**
  * 预览页的内容分发器。
@@ -23,10 +24,11 @@ export const ViewerHost = memo(function ViewerHost({
   if (resource.format === 'pdf') return <PdfViewer detail={detail} />;
   if (resource.format === 'md') return <MarkdownViewer detail={detail} />;
   if (resource.format === 'epub') return <EpubViewer detail={detail} />;
+  if (resource.format === 'txt') return <TxtViewer detail={detail} />;
   return <UnsupportedPreview />;
 });
 
-/** 资料库已支持 PDF / Markdown / EPUB；纯文本等格式暂时没有专用 viewer。 */
+/** 资料库已支持 PDF / Markdown / EPUB / 纯文本；其它格式没有专用 viewer。 */
 function UnsupportedPreview(): ReactElement {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
