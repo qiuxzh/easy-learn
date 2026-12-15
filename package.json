@@ -19,7 +19,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "rebuild": "electron-rebuild -f -w better-sqlite3",
-    "postinstall": "electron-builder install-app-deps",
+    "postinstall": "electron-rebuild -f -w better-sqlite3",
     "prepare": "husky",
     "lint": "tsc --noEmit && eslint src --ext .ts,.tsx && pnpm spec",
     "spec": "tsx scripts/spec/index.ts",
