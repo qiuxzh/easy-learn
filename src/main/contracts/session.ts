@@ -6,8 +6,8 @@ export type SessionLogEntryKind =
   | 'compaction'
   | 'run_end';
 
-/** 分支类型：普通用户分支、子智能体执行分支、临时分支。 */
-export type BranchKind = 'chat' | 'subagent' | 'temp';
+/** 分支类型：普通用户分支、子智能体执行分支；临时性由 ephemeral 表达。 */
+export type BranchKind = 'chat' | 'subagent';
 
 /**
  * 分支实体。
@@ -18,7 +18,7 @@ export type BranchKind = 'chat' | 'subagent' | 'temp';
 export interface BranchEntity {
   /** 分支唯一标识。 */
   id: string;
-  /** 所属对话；subagent / temp 为空。 */
+  /** 所属对话；subagent 可为空，用户分支必须属于某个对话。 */
   chatId: string | null;
   /** 分支展示名。 */
   title: string;
@@ -26,8 +26,8 @@ export interface BranchEntity {
   kind: BranchKind;
   /** 当前分支末端事件 id；空分支为 null。 */
   tipEventId: string | null;
-  /** 来源分支；main 分支为空。 */
-  parentBranchId: string | null;
+  /** 是否为临时分支；临时分支不进入 chat 分支列表，关闭承载界面后删除。 */
+  ephemeral: boolean;
   /** 用户 fork 的分叉事件；main 分支为空。 */
   forkEventId: string | null;
   /** 创建时间，Unix 毫秒。 */
@@ -57,7 +57,7 @@ export interface SessionLogEntryEntity {
 export interface BranchCreate {
   /** 分支 id，由调用方生成。 */
   id: string;
-  /** 所属对话；subagent / temp 为空。 */
+  /** 所属对话；subagent 可为空，用户分支必须属于某个对话。 */
   chatId?: string | null;
   /** 初始标题。 */
   title: string;
@@ -65,8 +65,8 @@ export interface BranchCreate {
   kind?: BranchKind;
   /** 初始分支末端；新建空分支为 null。 */
   tipEventId?: string | null;
-  /** 来源分支。 */
-  parentBranchId?: string | null;
+  /** 是否为临时分支；默认 false。 */
+  ephemeral?: boolean;
   /** 用户 fork 的分叉事件。 */
   forkEventId?: string | null;
   /** 当前时刻，Unix 毫秒。 */

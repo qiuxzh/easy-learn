@@ -30,7 +30,7 @@ export function createBranchRepo(handle: DbHandle): BranchRepo {
             title: input.title,
             kind: input.kind ?? 'chat',
             tipEventId: input.tipEventId ?? null,
-            parentBranchId: input.parentBranchId ?? null,
+            ephemeral: input.ephemeral ?? false,
             forkEventId: input.forkEventId ?? null,
             createdAt: input.now,
             updatedAt: input.now,
@@ -52,7 +52,7 @@ export function createBranchRepo(handle: DbHandle): BranchRepo {
       handle.db
         .select()
         .from(sessionBranchTable)
-        .where(eq(sessionBranchTable.kind, 'chat'))
+        .where(and(eq(sessionBranchTable.kind, 'chat'), eq(sessionBranchTable.ephemeral, false)))
         .orderBy(desc(sessionBranchTable.updatedAt))
         .all()
         .map(toBranchEntity),

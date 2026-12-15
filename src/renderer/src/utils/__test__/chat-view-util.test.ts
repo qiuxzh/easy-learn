@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatTrace, UIMessageAssistant, UIPart } from '@/types/chat-view';
-import { forkEntryIdOfTrace, splitAssistantParts } from '../chat-view-util';
+import { forkRunIdOfTrace, latestForkRunId, splitAssistantParts } from '../chat-view-util';
 
 const text = (value: string): UIPart => ({ type: 'text', text: value });
 const reasoning = (value: string): UIPart => ({ type: 'reasoning', text: value });
@@ -30,41 +30,60 @@ function trace(overrides: Partial<ChatTrace>): ChatTrace {
   };
 }
 
-describe('forkEntryIdOfTrace', () => {
+describe('forkRunIdOfTrace', () => {
   it('运行中的 trace 不可分叉，即使已经有完成的助手消息', () => {
     const running = trace({
       status: 'running',
       items: [assistant('assistant-1')],
     });
 
-    expect(forkEntryIdOfTrace(running)).toBeUndefined();
+    expect(forkRunIdOfTrace(running)).toBeUndefined();
   });
 
-  it('空 run 使用 run_end 记录作为分支点', () => {
+  it('空 run 使用 trace 的 run id 作为分支点', () => {
     const empty = trace({
       status: 'completed',
       forkEventId: 'run-end-1',
     });
 
-    expect(forkEntryIdOfTrace(empty)).toBe('run-end-1');
+    expect(forkRunIdOfTrace(empty)).toBe('run-1');
   });
 
-  it('中止 / 失败 run 也使用 run_end 记录', () => {
-    expect(forkEntryIdOfTrace(trace({ status: 'aborted', forkEventId: 'run-end-aborted' }))).toBe(
-      'run-end-aborted'
-    );
-    expect(forkEntryIdOfTrace(trace({ status: 'error', forkEventId: 'run-end-error' }))).toBe(
-      'run-end-error'
-    );
+  it('中止 / 失败 run 也使用 trace 的 run id', () => {
+    expect(
+      forkRunIdOfTrace(
+        trace({ id: 'run-aborted', status: 'aborted', forkEventId: 'run-end-aborted' })
+      )
+    ).toBe('run-aborted');
+    expect(
+      forkRunIdOfTrace(trace({ id: 'run-error', status: 'error', forkEventId: 'run-end-error' }))
+    ).toBe('run-error');
   });
 
-  it('旧日志没有 run_end 时退回最后一条完成的助手消息', () => {
+  it('旧日志没有 run_end 时不可 fork', () => {
     const legacy = trace({
       status: 'completed',
       items: [assistant('assistant-1'), assistant('assistant-2')],
     });
 
-    expect(forkEntryIdOfTrace(legacy)).toBe('assistant-2');
+    expect(forkRunIdOfTrace(legacy)).toBeUndefined();
+  });
+});
+
+describe('latestForkRunId', () => {
+  it('从后往前取最新一个可 fork 的 run', () => {
+    const traces = [
+      trace({ id: 'run-1', forkEventId: 'end-1' }),
+      trace({ id: 'run-2', status: 'running', forkEventId: 'end-2' }),
+      trace({ id: 'run-3' }),
+    ];
+
+    expect(latestForkRunId(traces)).toBe('run-1');
+  });
+
+  it('没有可 fork 的 run 时返回 undefined', () => {
+    expect(latestForkRunId([])).toBeUndefined();
+    expect(latestForkRunId([trace({ id: 'run-1' })])).toBeUndefined();
   });
 });
 

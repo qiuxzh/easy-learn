@@ -20,7 +20,6 @@ import {
   sessionBranchUpdatedAtIndexSQL,
   sessionBranchTipIndexSQL,
   sessionBranchChatIndexSQL,
-  sessionBranchParentIndexSQL,
 } from './session-branch';
 import {
   sessionEventTable,
@@ -78,7 +77,6 @@ export const tableSQLs = [
   sessionBranchUpdatedAtIndexSQL,
   sessionBranchTipIndexSQL,
   sessionBranchChatIndexSQL,
-  sessionBranchParentIndexSQL,
   sessionEventSQL,
   sessionEventParentIndexSQL,
   sessionEventKindIndexSQL,

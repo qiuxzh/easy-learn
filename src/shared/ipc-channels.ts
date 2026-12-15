@@ -11,8 +11,12 @@ export enum IpcChannel {
   Chat_OpenBranch = 'chat:openBranch',
   Chat_RenameBranch = 'chat:renameBranch',
   Chat_DeleteBranch = 'chat:deleteBranch',
-  /** 从某个落库事件 fork：同 chat 分支或新建 chat */
+  /** 从某个落库的 run_end fork：同 chat 分支或新建 chat */
   Chat_ForkBranch = 'chat:forkBranch',
+  /** 从某个落库的 run_end 创建临时分支：挂在 chat 下，关闭承载界面时删除 */
+  Chat_CreateTempBranch = 'chat:createTempBranch',
+  /** 在当前对话里创建一个没有历史的空分支 */
+  Chat_CreateEmptyBranch = 'chat:createEmptyBranch',
 
   // AI 流式响应
   Chat_StreamSend = 'chat:streamSend',

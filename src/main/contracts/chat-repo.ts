@@ -10,8 +10,12 @@ export interface ChatRepo {
   listPersistent(): ChatEntity[];
   /** 更新对话标题。 */
   updateTitle(input: { id: string; title: string; now: number }): void;
-  /** 切换当前查看的分支。 */
-  updateActiveBranch(input: { id: string; activeBranchId: string | null; now: number }): void;
+  /** 更新最后一次活跃的持久分支。 */
+  updateLastUpdatedBranch(input: {
+    id: string;
+    lastUpdatedBranchId: string | null;
+    now: number;
+  }): void;
   /** 删除对话行；分支与事件的回收由调用方负责。 */
   delete(id: string): void;
 }

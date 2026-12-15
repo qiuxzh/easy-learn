@@ -37,7 +37,7 @@ export function createFakeSessionRepos(): FakeSessionRepos {
         title: input.title,
         kind: input.kind ?? 'chat',
         tipEventId: input.tipEventId ?? null,
-        parentBranchId: input.parentBranchId ?? null,
+        ephemeral: input.ephemeral ?? false,
         forkEventId: input.forkEventId ?? null,
         createdAt: input.now,
         updatedAt: input.now,
@@ -50,7 +50,7 @@ export function createFakeSessionRepos(): FakeSessionRepos {
 
     listPersistent: () =>
       [...branches.values()]
-        .filter(row => row.kind === 'chat')
+        .filter(row => row.kind === 'chat' && !row.ephemeral)
         .sort((a, b) => b.updatedAt - a.updatedAt),
 
     listByChat: chatId =>

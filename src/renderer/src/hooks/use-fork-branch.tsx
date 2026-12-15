@@ -13,7 +13,7 @@ interface UseForkBranchOptions {
 }
 
 interface ForkPoint {
-  entryId: string;
+  forkRunId: string;
   target: ForkBranchTarget;
   defaultTitle: string;
 }
@@ -29,7 +29,7 @@ export function useForkBranch({ branchId, onForked }: UseForkBranchOptions) {
   const [pending, setPending] = useState(false);
 
   const requestFork = useCallback(
-    (entryId: string, target: ForkBranchTarget) => {
+    (forkRunId: string, target: ForkBranchTarget) => {
       if (branchId === undefined) return;
 
       const chats = useChatStore.getState().chats;
@@ -40,7 +40,7 @@ export function useForkBranch({ branchId, onForked }: UseForkBranchOptions) {
         target === 'same-chat'
           ? `分支${(chat?.branches.length ?? 1) + 1}`
           : `${sourceTitle} (分支)`;
-      setPoint({ entryId, target, defaultTitle });
+      setPoint({ forkRunId, target, defaultTitle });
     },
     [branchId]
   );
@@ -53,7 +53,7 @@ export function useForkBranch({ branchId, onForked }: UseForkBranchOptions) {
       try {
         const { chat, branch } = await window.api.forkBranch({
           sourceBranchId: branchId,
-          forkEventId: point.entryId,
+          forkRunId: point.forkRunId,
           target: point.target,
           title,
         });

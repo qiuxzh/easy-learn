@@ -24,7 +24,7 @@ export function createChatRepo(handle: DbHandle): ChatRepo {
           .values({
             id: input.id,
             title: input.title,
-            activeBranchId: input.activeBranchId ?? null,
+            lastUpdatedBranchId: input.lastUpdatedBranchId ?? null,
             createdAt: input.now,
             updatedAt: input.now,
           })
@@ -48,10 +48,10 @@ export function createChatRepo(handle: DbHandle): ChatRepo {
         .run();
     },
 
-    updateActiveBranch: input => {
+    updateLastUpdatedBranch: input => {
       handle.db
         .update(chatTable)
-        .set({ activeBranchId: input.activeBranchId, updatedAt: input.now })
+        .set({ lastUpdatedBranchId: input.lastUpdatedBranchId, updatedAt: input.now })
         .where(eq(chatTable.id, input.id))
         .run();
     },

@@ -4,11 +4,14 @@ import type {
   SessionLogCompaction,
   SessionLogEntry,
   SessionLogMessage,
+  SessionLogRunEnd,
 } from '@shared/types/chat/session';
 import {
   buildContextEntries,
   buildSessionContext,
   buildSessionProjection,
+  findLatestRunEnd,
+  findRunEnd,
   getLatestCompaction,
   sessionLogEntryToContextMessages,
 } from '../util/session-projection';
@@ -49,6 +52,22 @@ function compactedEvents(): SessionLogEntry[] {
     messageEvent('a2', assistantMessage, 3),
     compaction,
   ];
+}
+
+function runEndEvent(
+  id: string,
+  runId: string,
+  status: SessionLogRunEnd['status'] = 'completed'
+): SessionLogRunEnd {
+  return {
+    kind: 'run_end',
+    id,
+    timestamp: 1,
+    runId,
+    status,
+    startedAt: 0,
+    endedAt: 1,
+  };
 }
 
 describe('会话投影', () => {
@@ -116,5 +135,42 @@ describe('会话投影', () => {
       content: '摘要',
       timestamp: 4,
     });
+  });
+});
+
+describe('run_end 查询', () => {
+  it('取分支链上最后一个 run_end，忽略其后的事件', () => {
+    const entries: SessionLogEntry[] = [
+      runEndEvent('r1', 'run-1'),
+      messageEvent('a1', assistantMessage, 2),
+      runEndEvent('r2', 'run-2'),
+      {
+        kind: 'model_change',
+        id: 'm1',
+        timestamp: 3,
+        provider: 'deepseek',
+        modelId: 'deepseek-chat',
+      },
+    ];
+
+    expect(findLatestRunEnd(entries)?.id).toBe('r2');
+  });
+
+  it('没有 run_end 时返回 null', () => {
+    const entries: SessionLogEntry[] = [messageEvent('u1', userMessage, 1)];
+
+    expect(findLatestRunEnd(entries)).toBeNull();
+    expect(findRunEnd(entries, 'run-1')).toBeNull();
+  });
+
+  it('按 runId 找对应的 run_end', () => {
+    const entries: SessionLogEntry[] = [
+      runEndEvent('r1', 'run-1'),
+      runEndEvent('r2', 'run-2', 'aborted'),
+    ];
+
+    expect(findRunEnd(entries, 'run-1')?.id).toBe('r1');
+    expect(findRunEnd(entries, 'run-2')?.status).toBe('aborted');
+    expect(findRunEnd(entries, 'missing')).toBeNull();
   });
 });

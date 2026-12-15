@@ -165,7 +165,7 @@ export const useChatStore = create<ChatStoreState>()(
       const chat: ChatSummary = {
         id: created.chatId,
         title: created.title,
-        activeBranchId: created.activeBranchId,
+        lastUpdatedBranchId: created.lastUpdatedBranchId,
         branches: [created.branch],
         runStatus: created.branch.runStatus,
         createdAt: created.createdAt,
@@ -224,8 +224,8 @@ export const useChatStore = create<ChatStoreState>()(
           chat.branches.splice(index, 1);
           if (chat.branches.length === 0) {
             state.chats = state.chats.filter(item => item.id !== chat.id);
-          } else if (chat.activeBranchId === branchId) {
-            chat.activeBranchId = chat.branches[0]?.id ?? null;
+          } else if (chat.lastUpdatedBranchId === branchId) {
+            chat.lastUpdatedBranchId = chat.branches[0]?.id ?? null;
           }
           return;
         }

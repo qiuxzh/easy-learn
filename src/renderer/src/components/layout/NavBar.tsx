@@ -17,7 +17,7 @@ const NAV_ITEMS: NavItem[] = [
   { type: 'card-management', label: '闪卡', icon: <WalletCards /> },
 ];
 
-/** 导航栏图标键的统一档：栏底是 secondary，quiet/md 与栏宽匹配，提示朝右避让窗口边缘 */
+/** 导航栏图标键的统一档：栏底是 accent，quiet/md 与栏宽匹配，提示朝右避让窗口边缘 */
 const NAV_KEY_PROPS = { side: 'right', variant: 'quiet', size: 'md' } as const;
 
 /** 左侧固定导航栏：上方功能按钮 + 下方暗色/设置 */
@@ -38,7 +38,7 @@ export function NavBar() {
 
   return (
     <>
-      <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-stroke-3 bg-secondary py-2">
+      <div className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-stroke-3 bg-accent py-2">
         {NAV_ITEMS.map(item => (
           <IconButton
             key={item.type}

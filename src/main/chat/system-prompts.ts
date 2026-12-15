@@ -43,6 +43,6 @@ export async function buildChatSystemPrompt(tools: SessionTool[]) {
   return buildSystemPrompt({
     basePrompt: READING_AGENT_SYSTEM_PROMPT,
     tools,
-    sections: [DiagramPrompt, ContentStylePrompt],
+    sections: [DiagramPrompt, ContentStylePrompt, '优先直接解释而不是查阅资料，除非用户显示要求'],
   });
 }

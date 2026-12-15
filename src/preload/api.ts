@@ -17,7 +17,7 @@ import type {
   StreamSendRequest,
   StreamSendResponse,
 } from '@shared/api/chat-api';
-import type { ChatSummary } from '@shared/types/chat/summary';
+import type { BranchSummary, ChatSummary } from '@shared/types/chat/summary';
 import type { FileOpenRequest, FileOpenResult } from '@shared/types/file';
 import type {
   CreateFolderInput,
@@ -83,9 +83,15 @@ export const api = {
     ipcRenderer.invoke(IpcChannel.Chat_RenameBranch, params),
   deleteBranch: (params: DeleteBranchRequest) =>
     ipcRenderer.invoke(IpcChannel.Chat_DeleteBranch, params),
-  /** 从某个落库事件 fork；target 决定同一 chat 内建分支还是新建 chat */
+  /** 从某个落库的 run_end fork；target 决定同一 chat 内建分支还是新建 chat */
   forkBranch: (params: ForkBranchRequest) =>
     ipcRenderer.invoke(IpcChannel.Chat_ForkBranch, params) as Promise<ForkBranchResult>,
+  /** 从某个落库的 run_end 创建临时分支；关闭界面时删除 */
+  createTempBranch: (params: { sourceBranchId: string; forkRunId?: string }) =>
+    ipcRenderer.invoke(IpcChannel.Chat_CreateTempBranch, params) as Promise<BranchSummary>,
+  /** 在当前对话里创建一个没有历史的空分支 */
+  createEmptyBranch: (params: { chatId: string }) =>
+    ipcRenderer.invoke(IpcChannel.Chat_CreateEmptyBranch, params) as Promise<ForkBranchResult>,
 
   // 流式响应 - render 发起请求
   sendMessage: (params: StreamSendRequest) =>

@@ -4,8 +4,8 @@ export interface ChatEntity {
   id: string;
   /** 对话标题。 */
   title: string;
-  /** 当前查看的分支；空对话为 null。 */
-  activeBranchId: string | null;
+  /** 最后一次更新的持久分支；没有分支时为 null。 */
+  lastUpdatedBranchId: string | null;
   /** 创建时间，Unix 毫秒。 */
   createdAt: number;
   /** 最近活跃时间，Unix 毫秒。 */
@@ -16,6 +16,6 @@ export interface ChatEntity {
 export interface ChatCreate {
   id: string;
   title: string;
-  activeBranchId?: string | null;
+  lastUpdatedBranchId?: string | null;
   now: number;
 }

@@ -3,7 +3,7 @@ import type { ForkBranchTarget } from '@shared/api/chat-api';
 import type { ChatTrace, UIMessage, UIMessageToolResult, UIMessageUser } from '@/types/chat-view';
 import {
   findTraceAnswer,
-  forkEntryIdOfTrace,
+  forkRunIdOfTrace,
   getAssistantText,
   getTextOfParts,
   splitAssistantParts,
@@ -29,7 +29,7 @@ export type TraceItemProps = {
   onToggleProcess: (traceId: string, open: boolean) => void;
   onCopy: (id: string) => void;
   onToggleRaw: (traceId: string) => void;
-  onFork: ((entryId: string, target: ForkBranchTarget) => void) | undefined;
+  onFork: ((forkRunId: string, target: ForkBranchTarget) => void) | undefined;
   UserMessageComponent: ComponentType<{
     message: UIMessageUser;
     className?: string;
@@ -113,7 +113,7 @@ export const TraceItem = memo(function TraceItem({
   const showAssistantToolbar = Boolean(assistantText.trim()) && !isTraceStreaming;
   const assistantCopyKey = user ? `assistant-${user.id}-all` : `assistant-${trace.id}-all`;
   const assistantCopyVisible = activeCopyId === assistantCopyKey;
-  const forkEntryId = forkEntryIdOfTrace(trace);
+  const forkRunId = forkRunIdOfTrace(trace);
 
   // 最终回答可能和思考、工具调用挤在同一条 assistant 消息里。
   // 按 part 边界拆开后，回答之前的思考 / 工具调用要一起进过程区，正文才留在外面。
@@ -192,7 +192,7 @@ export const TraceItem = memo(function TraceItem({
 
         <div className="mt-2 flex items-center gap-1.5">
           {!isTraceStreaming &&
-          (showAssistantToolbar || assistantCopyVisible || forkEntryId !== undefined) ? (
+          (showAssistantToolbar || assistantCopyVisible || forkRunId !== undefined) ? (
             <MessageToolbar
               text={assistantText}
               heightClass="h-7"
@@ -203,8 +203,8 @@ export const TraceItem = memo(function TraceItem({
               rawMode={isRaw}
               onToggleRaw={assistantText.trim() ? () => onToggleRaw(trace.id) : undefined}
               onFork={
-                onFork !== undefined && forkEntryId !== undefined
-                  ? target => onFork(forkEntryId, target)
+                onFork !== undefined && forkRunId !== undefined
+                  ? target => onFork(forkRunId, target)
                   : undefined
               }
             />

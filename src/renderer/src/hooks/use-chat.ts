@@ -40,28 +40,51 @@ export class BranchOccupiedError extends Error {
 
 /** 对话界面持有的会话配置 */
 export interface ChatOptions {
-  /** 临时会话：落库时打标记、不进会话列表，界面卸载时连库一起删除 */
+  /** 临时分支：关闭界面时连同分支与消息一起删除 */
   ephemeral?: boolean;
+  /** 懒创建临时分支所属的对话；临时分支必须属于对话，null 会在发送时被拒绝 */
+  chatId?: string | null;
+  /** 预创建的分支 id：挂载时直接加载它，而不是随机开一个空分支 */
+  initialBranchId?: string;
+  /** 初始分支加载失败时通知宿主关闭界面 */
+  onLoadError?: () => void;
 }
 
 /**
- * useChat：每个对话界面（SideChat / ChatPage / TempSideChat）独享一份聊天状态。
+ * useChat：每个对话界面（SideChat / ChatPage / TempChatPanel）独享一份聊天状态。
  * - activeSessionId 是当前分支 id；本项目中 session 与 branch 同义
  * - messages / isStreaming 从 chatStore 派生（订阅驱动）
- * - 组件卸载时自动 release 当前分支；临时分支额外删除库中的分支与 event
+ * - 组件卸载时 release 当前分支；临时分支额外删除库中的分支与 event
  */
-export function useChat({ ephemeral = false }: ChatOptions = {}) {
-  const [activeSessionId, setActiveSessionId] = useState<string>(() => crypto.randomUUID());
+export function useChat({
+  ephemeral = false,
+  chatId = null,
+  initialBranchId,
+  onLoadError,
+}: ChatOptions = {}) {
+  const [activeSessionId, setActiveSessionId] = useState<string>(
+    () => initialBranchId ?? crypto.randomUUID()
+  );
   /** 当前对话；新建会话尚未落库时为 null */
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   /** 正在从库里载入要切换到的会话；期间消息区只显示加载态 */
-  const [isLoadingSession, setIsLoadingSession] = useState(false);
+  const [isLoadingSession, setIsLoadingSession] = useState(() =>
+    Boolean(initialBranchId && !useChatStore.getState().sessionsMap[initialBranchId])
+  );
 
   // ref 用于在回调中读取当前 activeSessionId（通过 useEffect 同步，避开 render 赋值限制）
   const activeRef = useRef<string>(activeSessionId);
+  /** 组件是否仍然挂载；StrictMode 的模拟卸载会先 false 再 true，真正卸载保持 false */
+  const mountedRef = useRef(true);
   useEffect(() => {
     activeRef.current = activeSessionId;
   }, [activeSessionId]);
+
+  /** 卸载清理要能判断该释放还是销毁；effect 闭包读不到最新 props，用 ref 同步 */
+  const ephemeralRef = useRef(ephemeral);
+  useEffect(() => {
+    ephemeralRef.current = ephemeral;
+  }, [ephemeral]);
 
   // 从 store 派生：聊天视图 / 分支状态
   const view = useChatStore(s => s.sessionsMap[activeSessionId]?.view);
@@ -69,31 +92,117 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
   const preamble = view?.preamble ?? EMPTY_PREAMBLE;
   const isStreaming = view?.runtime.isStreaming ?? false;
 
-  /** 卸载清理要能判断该释放还是销毁，而 effect 闭包里读不到最新 props，这里用 effect 同步 */
-  const ephemeralRef = useRef(ephemeral);
+  /** 加载失败回调可能在加载期间变化，用 ref 读取最新值，避免重新触发加载 */
+  const onLoadErrorRef = useRef(onLoadError);
   useEffect(() => {
-    ephemeralRef.current = ephemeral;
-  }, [ephemeral]);
+    onLoadErrorRef.current = onLoadError;
+  }, [onLoadError]);
 
-  /** 组件卸载：释放当前会话；临时会话连同挂载时创建的那个会话一起销毁 */
+  /** 延迟删除的计时器：StrictMode 的模拟卸载不能立刻删掉预创建分支 */
+  const deleteTimerRef = useRef<number | null>(null);
+  /** 初始分支加载的代号；StrictMode 重跑 effect 时旧加载必须失效 */
+  const loadGenerationRef = useRef(0);
+
+  /** 组件卸载：释放当前会话；临时分支连同挂载时的分支一起删除。 */
   useEffect(() => {
-    // 挂载时的会话 id 在这里取：分支会把 activeSessionId 换成持久会话，清理时按当前值删会误删
+    mountedRef.current = true;
+    // StrictMode 会先模拟一次卸载；取消上一轮挂起的删除
+    if (deleteTimerRef.current !== null) {
+      window.clearTimeout(deleteTimerRef.current);
+      deleteTimerRef.current = null;
+    }
+
+    // 挂载时的会话 id；后续分支可能被替换，清理时必须删最初那个临时分支
     const ephemeralSessionId = activeRef.current;
 
     return () => {
+      mountedRef.current = false;
       const currentId = activeRef.current;
       if (currentId) {
         useChatStore.getState().releaseSession(currentId);
       }
       if (!ephemeralRef.current) return;
-      // 临时会话会在组件销毁时移除
       useChatStore.getState().removeSession(ephemeralSessionId);
-      // 首条消息之前库里没有会话行，删除对不存在的会话是空操作；失败时没有可提示的地方，残留行不影响列表
-      window.api.deleteBranch({ branchId: ephemeralSessionId }).catch((error: unknown) => {
-        console.error('[useChat] 临时会话删除失败:', error);
-      });
+      // 延迟到下一个任务：StrictMode 的模拟卸载会紧接着重新挂载
+      deleteTimerRef.current = window.setTimeout(() => {
+        deleteTimerRef.current = null;
+        window.api
+          .deleteBranch({ branchId: ephemeralSessionId })
+          .catch((error: unknown) => {
+            console.error('[useChat] 临时分支删除失败:', error);
+          })
+          .finally(() => {
+            useChatStore.getState().removeSession(ephemeralSessionId);
+          });
+      }, 0);
     };
   }, []);
+
+  /** 预创建分支：挂载时加载并占有它；失败时通知宿主关闭界面 */
+  useEffect(() => {
+    if (!initialBranchId) return;
+
+    // 每次跑 effect 都换一代；StrictMode 重跑时旧加载完成后不能再动 store
+    loadGenerationRef.current += 1;
+    const generation = loadGenerationRef.current;
+    let disposed = false;
+    const store = useChatStore.getState();
+    const existing = store.sessionsMap[initialBranchId];
+
+    if (existing) {
+      if (existing.isOccupied) {
+        toast.error('该分支正在别处使用');
+        onLoadErrorRef.current?.();
+        return;
+      }
+      if (!store.claimSession(initialBranchId)) {
+        toast.error('该分支正在别处使用');
+        onLoadErrorRef.current?.();
+        return;
+      }
+      // 已有的会话不需要 loadSession，但挂载时可能因为 store 里还没有它而把加载态置为 true
+      queueMicrotask(() => {
+        if (mountedRef.current && generation === loadGenerationRef.current) {
+          setIsLoadingSession(false);
+        }
+      });
+      return;
+    }
+
+    void (async () => {
+      try {
+        await store.loadSession(initialBranchId);
+        // 真正卸载后到达的加载结果要清掉，否则会在 store 里留下不可见的会话
+        if (!mountedRef.current) {
+          useChatStore.getState().removeSession(initialBranchId);
+          return;
+        }
+        // 已经有新一轮 effect 接管时，旧加载不能删掉新会话
+        if (generation !== loadGenerationRef.current) return;
+        if (disposed) {
+          useChatStore.getState().removeSession(initialBranchId);
+          return;
+        }
+        if (!useChatStore.getState().sessionsMap[initialBranchId]) {
+          toast.error('加载分支失败，请重试');
+          onLoadErrorRef.current?.();
+          return;
+        }
+        if (!useChatStore.getState().claimSession(initialBranchId)) {
+          toast.error('该分支正在别处使用');
+          onLoadErrorRef.current?.();
+        }
+      } finally {
+        if (mountedRef.current && !disposed && generation === loadGenerationRef.current) {
+          setIsLoadingSession(false);
+        }
+      }
+    })();
+
+    return () => {
+      disposed = true;
+    };
+  }, [initialBranchId]);
 
   /** 切到指定分支。已被其它对话界面占用时抛 BranchOccupiedError */
   const switchSession = useCallback(async (sessionId: string, chatId?: string) => {
@@ -155,7 +264,7 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
     }
     if (!chat) throw new Error('对话不存在');
 
-    const branchId = chat.activeBranchId ?? chat.branches[0]?.id;
+    const branchId = chat.lastUpdatedBranchId ?? chat.branches[0]?.id;
     if (!branchId) throw new Error('对话没有可用分支');
 
     const oldId = activeRef.current;
@@ -203,6 +312,7 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
           resourceIds: payload.resourceIds,
           thinkingLevel: payload.thinkingLevel,
           ephemeral,
+          chatId: chatId ?? undefined,
         });
         // 首次发送新建对话时，用后端返回的最小信息插入列表。
         if (result.createdChat) {
@@ -213,7 +323,7 @@ export function useChat({ ephemeral = false }: ChatOptions = {}) {
         toast.error('发送消息失败，请重试');
       }
     },
-    [ephemeral]
+    [chatId, ephemeral]
   );
 
   /** 中止当前流式响应 */

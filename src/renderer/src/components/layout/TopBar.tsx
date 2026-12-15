@@ -12,7 +12,7 @@ export function TopBar() {
 
   return (
     <div
-      className="h-10 flex items-center gap-2 px-2 shrink-0 bg-secondary"
+      className="h-10 flex items-center gap-2 px-2 shrink-0 bg-accent"
       style={{ WebkitAppRegion: 'drag' } as CSSProperties}
     >
       <IconButton

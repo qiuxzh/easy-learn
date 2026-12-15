@@ -107,6 +107,11 @@
   --shadow-prominent:
     var(--elevation-stroke), 0 3px 8px 0 color-mix(in srgb, var(--shadow-color) 4%, transparent),
     0 0 20px 0 color-mix(in srgb, var(--shadow-color) 5%, transparent);
+  /* 浮窗：比普通面板更重的投影，暗色下靠更大面积的黑色阴影分离 */
+  --shadow-floating:
+    0 0 0 1px color-mix(in srgb, var(--foreground) 14%, transparent),
+    0 12px 32px 0 color-mix(in srgb, var(--shadow-color) 18%, transparent),
+    0 2px 8px 0 color-mix(in srgb, var(--shadow-color) 10%, transparent);
   --shadow-soft:
     var(--elevation-stroke), 0 4px 16px 0 color-mix(in srgb, var(--shadow-color) 3%, transparent),
     0 0 24px 0 color-mix(in srgb, var(--shadow-color) 3%, transparent);
@@ -234,6 +239,11 @@
   --ring: rgb(122 170 255);
   /* 阴影色：暗色下柔光几乎不可见，分离由描边承担 */
   --shadow-color: rgb(0 0 0);
+  /* 浮窗：暗色下普通柔光不可见，用更大的黑色投影 + 1px 亮描边 */
+  --shadow-floating:
+    0 0 0 1px color-mix(in srgb, var(--foreground) 18%, transparent),
+    0 18px 48px 0 color-mix(in srgb, var(--shadow-color) 55%, transparent),
+    0 4px 12px 0 color-mix(in srgb, var(--shadow-color) 35%, transparent);
   /* 状态色（暗色）：同一语义换值，组件不需要写 dark: 变体 */
   --warn-surface: rgb(39 36 31);
   --warn-ink: rgb(247 173 49);
@@ -247,4 +257,13 @@
   --info-surface: rgb(8 47 73);
   --info-ink: rgb(125 211 252);
   --info-border: rgb(12 74 110);
+}
+
+/*
+ * 浮窗阴影直接引用 --shadow-floating。
+ * Tailwind 的 shadow-* 工具会在构建时把阴影值内联成浅色，.dark 的覆盖不会生效；
+ * 浮窗需要跟随主题的更大投影，所以这里保留一个直接读变量的类。
+ */
+.floating-shadow {
+  box-shadow: var(--shadow-floating);
 }

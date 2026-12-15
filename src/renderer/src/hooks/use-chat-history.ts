@@ -88,6 +88,27 @@ export function useChatHistory(chat: ChatController) {
     [activeChatId, resetSession]
   );
 
+  const forkLatestBranch = useCallback(
+    async (branchId: string) => {
+      try {
+        const { chat, branch } = await window.api.forkBranch({
+          sourceBranchId: branchId,
+          target: 'same-chat',
+        });
+        useChatStore.getState().upsertChat(chat);
+        await switchSession(branch.id, chat.id);
+        toast.success('分支已创建');
+      } catch (error) {
+        if (error instanceof BranchOccupiedError) {
+          toast.error(error.message);
+        } else {
+          toast.error('创建分支失败，请重试');
+        }
+      }
+    },
+    [switchSession]
+  );
+
   const deleteBranch = useCallback(
     async (branchId: string) => {
       try {
@@ -119,6 +140,22 @@ export function useChatHistory(chat: ChatController) {
     [activeChatId, activeSessionId, resetSession, switchSession]
   );
 
+  const createEmptyBranch = useCallback(async () => {
+    if (!activeChatId) return;
+    try {
+      const { chat, branch } = await window.api.createEmptyBranch({ chatId: activeChatId });
+      await switchSession(branch.id, chat.id);
+      useChatStore.getState().upsertChat(chat);
+      toast.success('空分支已创建');
+    } catch (error) {
+      if (error instanceof BranchOccupiedError) {
+        toast.error(error.message);
+      } else {
+        toast.error('新建空白分支失败，请重试');
+      }
+    }
+  }, [activeChatId, switchSession]);
+
   return {
     chats,
     selectChat,
@@ -127,5 +164,7 @@ export function useChatHistory(chat: ChatController) {
     renameBranch,
     deleteChat,
     deleteBranch,
+    forkLatestBranch,
+    createEmptyBranch,
   };
 }

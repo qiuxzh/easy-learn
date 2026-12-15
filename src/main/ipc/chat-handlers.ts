@@ -51,6 +51,15 @@ export function registerChatHandlers(chatService: ChatService): void {
     chatService.forkBranch(request)
   );
 
+  registerDirectHandler<{ sourceBranchId: string; forkRunId?: string }>(
+    IpcChannel.Chat_CreateTempBranch,
+    request => chatService.createTempBranch(request.sourceBranchId, request.forkRunId)
+  );
+
+  registerDirectHandler<{ chatId: string }>(IpcChannel.Chat_CreateEmptyBranch, request =>
+    chatService.createEmptyBranch(request.chatId)
+  );
+
   registerDirectHandler<StreamSendRequest>(IpcChannel.Chat_StreamSend, request =>
     chatService.streamSend(request)
   );

@@ -47,9 +47,10 @@ describe('RepositorySessionPersistence', () => {
   function createBranch(
     id: string,
     tipEventId: string | null = null,
-    kind: BranchKind = 'chat'
+    kind: BranchKind = 'chat',
+    ephemeral = false
   ): void {
-    repos.branchRepo.create({ id, title: id, kind, tipEventId, now: 1 });
+    repos.branchRepo.create({ id, title: id, kind, ephemeral, tipEventId, now: 1 });
   }
 
   it('append 追加到分支 tip 并移动 tip', () => {
@@ -97,7 +98,7 @@ describe('RepositorySessionPersistence', () => {
   });
 
   it('删除空分支只删分支行', () => {
-    createBranch('empty', null, 'temp');
+    createBranch('empty', null, 'chat', true);
 
     expect(persistence.drop('empty')).toEqual({ count: 0, attachmentIds: [] });
     expect(repos.branchRepo.findById('empty')).toBeUndefined();
@@ -113,7 +114,7 @@ describe('RepositorySessionPersistence', () => {
       kind: 'message',
       payload: userMessage('二'),
     });
-    createBranch('temp', second.id, 'temp');
+    createBranch('temp', second.id, 'chat', true);
 
     expect(persistence.drop('temp').count).toBe(0);
     expect(repos.entryRepo.findById(second.id)).toBeDefined();
@@ -133,7 +134,7 @@ describe('RepositorySessionPersistence', () => {
       kind: 'message',
       payload: userMessage('二'),
     });
-    createBranch('temp', second.id, 'temp');
+    createBranch('temp', second.id, 'chat', true);
 
     expect(persistence.drop('source').count).toBe(0);
     expect(repos.entryRepo.findById(second.id)).toBeDefined();
@@ -150,7 +151,7 @@ describe('RepositorySessionPersistence', () => {
       kind: 'message',
       payload: userMessage('exclusive'),
     });
-    createBranch('temp', shared.id, 'temp');
+    createBranch('temp', shared.id, 'chat', true);
 
     const result = persistence.drop('source');
 
@@ -170,7 +171,7 @@ describe('RepositorySessionPersistence', () => {
       kind: 'message',
       payload: userMessage('二'),
     });
-    createBranch('t2', second.id, 'temp');
+    createBranch('t2', second.id, 'chat', true);
 
     expect(persistence.drop('t1').count).toBe(0);
     expect(repos.entryRepo.findById(second.id)).toBeDefined();
@@ -190,7 +191,7 @@ describe('RepositorySessionPersistence', () => {
       kind: 'message',
       payload: imageMessage('att-exclusive'),
     });
-    createBranch('temp', shared.id, 'temp');
+    createBranch('temp', shared.id, 'chat', true);
 
     const result = persistence.drop('source');
 

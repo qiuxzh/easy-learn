@@ -28,6 +28,9 @@ const MAX_HEIGHT = 900;
 /** 默认尺寸。 */
 const DEFAULT_SIZE = { width: 420, height: 560 };
 
+/** 无偏移时的稳定引用，避免 effect 依赖每次拿到新对象。 */
+const NO_OFFSET = { x: 0, y: 0 };
+
 /** 距容器边缘的留白。 */
 const EDGE_GAP = 8;
 
@@ -65,6 +68,8 @@ interface FloatingPanelProps {
   storageKey: string;
   /** 初始尺寸，未读过缓存时使用。 */
   defaultSize?: { width: number; height: number };
+  /** 首次定位时相对右下角的偏移，多窗口用 */
+  defaultOffset?: { x: number; y: number };
   /** 附在浮层根节点的 class。 */
   className?: string;
 }
@@ -83,6 +88,7 @@ export function FloatingPanel({
   children,
   storageKey,
   defaultSize = DEFAULT_SIZE,
+  defaultOffset = NO_OFFSET,
   className,
 }: FloatingPanelProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -115,7 +121,11 @@ export function FloatingPanel({
       needsInitialPlacement.current = false;
       const base = current ?? { ...defaultSize, x: 0, y: 0 };
       return fitRect(
-        { ...base, x: cw - base.width - EDGE_GAP, y: ch - base.height - EDGE_GAP },
+        {
+          ...base,
+          x: cw - base.width - EDGE_GAP - defaultOffset.x,
+          y: ch - base.height - EDGE_GAP - defaultOffset.y,
+        },
         cw,
         ch
       );
@@ -128,7 +138,7 @@ export function FloatingPanel({
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [open, measure, defaultSize]);
+  }, [open, measure, defaultSize, defaultOffset]);
 
   /** 缩放：按住边或角拖动，改变宽高并按方向移动左上角。 */
   function handleResizeStart(edge: ResizeEdge, event: ReactPointerEvent<HTMLDivElement>) {
@@ -224,8 +234,8 @@ export function FloatingPanel({
   const style = rect
     ? { left: rect.x, top: rect.y, width: rect.width, height: rect.height }
     : {
-        right: EDGE_GAP,
-        bottom: EDGE_GAP,
+        right: EDGE_GAP + defaultOffset.x,
+        bottom: EDGE_GAP + defaultOffset.y,
         width: defaultSize.width,
         height: defaultSize.height,
       };
@@ -240,7 +250,7 @@ export function FloatingPanel({
       style={style}
       className={cn(
         // 常驻浮层用 z-panel，低于临时弹层的 z-popover
-        'fixed z-panel flex flex-col rounded-xl bg-background shadow-prominent',
+        'fixed z-panel flex flex-col rounded-xl bg-background floating-shadow',
         !open && 'invisible opacity-0',
         className
       )}

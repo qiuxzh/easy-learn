@@ -32,6 +32,7 @@ import type { AttachmentService } from '@main/service/attachment-service';
 import { SessionRuntime } from '@main/agent/common-agent/session-runtime';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
 import { createSessionRuntime } from '@main/agent/common-agent/create-session-runtime';
+import { findLatestRunEnd, findRunEnd } from '@main/agent/common-agent/util/session-projection';
 import type { SessionPersistence } from '@main/agent/common-agent/session-persistence';
 import { ModelRuntime } from '@main/agent/model/model-runtime';
 import { buildChatSystemPrompt } from './system-prompts';
@@ -69,6 +70,32 @@ export function assertSendable(request: Pick<StreamSendRequest, 'text' | 'images
   if (!request.text.trim() && !request.images?.length) {
     throw new DomainError('消息内容不能为空');
   }
+}
+
+/**
+ * 解析 fork 的源分支与分叉事件。
+ *
+ * 源分支必须是属于对话的持久分支；未指定 run 时取最新的 run_end。
+ *
+ * @throws DomainError 源分支不存在、不是持久对话分支，或找不到 run_end
+ */
+export function resolveForkSource(
+  branchRepo: BranchRepo,
+  persistence: SessionPersistence,
+  sourceBranchId: string,
+  forkRunId?: string
+): { source: BranchEntity; sourceChatId: string; forkEventId: string } {
+  const source = branchRepo.findById(sourceBranchId);
+  if (!source) throw new DomainError('源分支不存在');
+  if (source.kind !== 'chat' || source.ephemeral) throw new DomainError('该分支不支持接续');
+  if (!source.chatId) throw new DomainError('源分支不属于对话');
+
+  const { entries } = persistence.load(source.id);
+  const runEnd = forkRunId ? findRunEnd(entries, forkRunId) : findLatestRunEnd(entries);
+  if (!runEnd) {
+    throw new DomainError(forkRunId ? '找不到分叉点，请刷新后重试' : '当前分支还没有可接续的轮次');
+  }
+  return { source, sourceChatId: source.chatId, forkEventId: runEnd.id };
 }
 
 /** 创建 ChatService 所需的依赖。 */
@@ -196,9 +223,9 @@ export class ChatService {
     const chat = this.chatRepo.findById(request.chatId);
     if (!chat) throw new DomainError('对话不存在');
 
-    const branches = this.branchRepo.listByChat(chat.id);
+    const branches = this.branchRepo.listByChat(chat.id).filter(branch => !branch.ephemeral);
     const activeBranchId =
-      branches.find(branch => branch.id === chat.activeBranchId)?.id ?? branches[0]?.id;
+      branches.find(branch => branch.id === chat.lastUpdatedBranchId)?.id ?? branches[0]?.id;
     if (!activeBranchId) throw new DomainError('对话没有可用分支');
 
     const activeBranch = this.branchRepo.findById(activeBranchId);
@@ -250,7 +277,7 @@ export class ChatService {
 
   /**
    * 删除分支：先释放运行时，再删除分支并回收不可达事件。
-   * 如果删除后对话已空，一并删除对话行；否则把 active branch 切到剩余分支。
+   * 如果删除后没有持久分支，一并删除对话行；否则把 lastUpdatedBranchId 切到剩余分支。
    */
   async deleteBranch(request: DeleteBranchRequest): Promise<void> {
     const branch = this.branchRepo.findById(request.branchId);
@@ -262,60 +289,65 @@ export class ChatService {
     }
 
     if (!branch?.chatId) return;
-    const remaining = this.branchRepo.listByChat(branch.chatId);
+    const remaining = this.branchRepo.listByChat(branch.chatId).filter(item => !item.ephemeral);
     if (remaining.length === 0) {
+      // 对话删除后不再存在属于它的分支；临时分支随 chat 一起清理。
+      for (const temp of this.branchRepo.listByChat(branch.chatId).filter(item => item.ephemeral)) {
+        await this.runtimes.disposeBranch(temp.id);
+        const { attachmentIds } = this.persistence.drop(temp.id);
+        this.branchChatIds.delete(temp.id);
+        if (attachmentIds.length > 0) {
+          await this.attachmentService.deleteAttachments(attachmentIds);
+        }
+      }
       this.chatRepo.delete(branch.chatId);
       return;
     }
     const chat = this.chatRepo.findById(branch.chatId);
-    if (chat?.activeBranchId === request.branchId) {
-      this.chatRepo.updateActiveBranch({
+    if (chat?.lastUpdatedBranchId === request.branchId) {
+      this.chatRepo.updateLastUpdatedBranch({
         id: branch.chatId,
-        activeBranchId: remaining[0].id,
+        lastUpdatedBranchId: remaining[0].id,
         now: this.now(),
       });
     }
   }
 
   /**
-   * 从某个已落库事件 fork。
+   * 从某个已落库的 run_end fork。
    *
    * 同一 chat 内 fork 只新增 branch；新建 chat 则同时创建 chat 与 main branch。
    * 事件历史零拷贝共享。
    *
-   * @throws DomainError 源分支/目标 chat 不存在，或分叉点不在源分支上
+   * @throws DomainError 源分支/目标 chat 不存在，源分支不是持久对话分支，或 run_end 不在源分支上
    */
   forkBranch(request: ForkBranchRequest): ForkBranchResult {
-    const source = this.branchRepo.findById(request.sourceBranchId);
-    if (!source) throw new DomainError('源分支不存在');
-
-    const { entries } = this.persistence.load(source.id);
-    if (!entries.some(entry => entry.id === request.forkEventId)) {
-      throw new DomainError('找不到分叉点，请刷新后重试');
-    }
-
+    const { source, sourceChatId, forkEventId } = resolveForkSource(
+      this.branchRepo,
+      this.persistence,
+      request.sourceBranchId,
+      request.forkRunId
+    );
     const now = this.now();
+
     if (request.target === 'same-chat') {
-      if (!source.chatId) throw new DomainError('该分支不属于任何对话');
-      const chat = this.chatRepo.findById(source.chatId);
+      const chat = this.chatRepo.findById(sourceChatId);
       if (!chat) throw new DomainError('目标对话不存在');
 
-      const branchCount = this.branchRepo.listByChat(chat.id).length;
+      const branchCount = this.branchRepo
+        .listByChat(chat.id)
+        .filter(branch => !branch.ephemeral).length;
       const title = request.title?.trim() || `分支${branchCount + 1}`;
-      const branch = this.branchRepo.create({
-        id: randomUUID(),
+      const branch = this.createForkedBranch({
         chatId: chat.id,
         title,
-        kind: 'chat',
-        tipEventId: request.forkEventId,
-        parentBranchId: source.id,
-        forkEventId: request.forkEventId,
+        forkEventId,
+        ephemeral: false,
         now,
       });
-      this.branchChatIds.set(branch.id, chat.id);
-      this.chatRepo.updateActiveBranch({
+      this.chatRepo.updateLastUpdatedBranch({
         id: chat.id,
-        activeBranchId: branch.id,
+        lastUpdatedBranchId: branch.id,
         now,
       });
       const updatedChat = this.chatRepo.findById(chat.id) ?? chat;
@@ -325,21 +357,100 @@ export class ChatService {
     const chatId = randomUUID();
     const chatTitle = request.title?.trim() || source.title || '新对话';
     this.chatRepo.create({ id: chatId, title: chatTitle, now });
-    const branch = this.branchRepo.create({
-      id: randomUUID(),
+    const branch = this.createForkedBranch({
       chatId,
       title: chatTitle,
-      kind: 'chat',
-      tipEventId: request.forkEventId,
-      parentBranchId: source.id,
-      forkEventId: request.forkEventId,
+      forkEventId,
+      ephemeral: false,
       now,
     });
-    this.branchChatIds.set(branch.id, chatId);
-    this.chatRepo.updateActiveBranch({ id: chatId, activeBranchId: branch.id, now });
+    this.chatRepo.updateLastUpdatedBranch({ id: chatId, lastUpdatedBranchId: branch.id, now });
     const chat = this.chatRepo.findById(chatId);
     if (!chat) throw new DomainError('新对话创建失败');
     return { chat: this.toChatSummary(chat), branch: this.toBranchSummary(branch) };
+  }
+
+  /**
+   * 在指定 chat 下创建一条指向分叉点的分支，并登记它所属的 chat。
+   */
+  private createForkedBranch(input: {
+    chatId: string;
+    title: string;
+    forkEventId: string;
+    ephemeral: boolean;
+    now: number;
+  }): BranchEntity {
+    const branch = this.branchRepo.create({
+      id: randomUUID(),
+      chatId: input.chatId,
+      title: input.title,
+      kind: 'chat',
+      ephemeral: input.ephemeral,
+      tipEventId: input.forkEventId,
+      forkEventId: input.forkEventId,
+      now: input.now,
+    });
+    this.branchChatIds.set(branch.id, input.chatId);
+    return branch;
+  }
+
+  /**
+   * 在当前对话里创建一个没有历史的空分支，并更新对话的 lastUpdatedBranchId。
+   *
+   * 空分支 tip 为 null，不复制事件、不继承上下文；发送第一条消息时从根开始。
+   *
+   * @throws DomainError 目标对话不存在
+   */
+  createEmptyBranch(chatId: string): ForkBranchResult {
+    const chat = this.chatRepo.findById(chatId);
+    if (!chat) throw new DomainError('目标对话不存在');
+
+    const branches = this.branchRepo.listByChat(chatId);
+    const emptyCount = branches.filter(
+      branch => !branch.ephemeral && branch.title.startsWith('空分支')
+    ).length;
+    const title = emptyCount === 0 ? '空分支' : `空分支 ${emptyCount + 1}`;
+    const now = this.now();
+    const branch = this.branchRepo.create({
+      id: randomUUID(),
+      chatId,
+      title,
+      kind: 'chat',
+      ephemeral: false,
+      tipEventId: null,
+      forkEventId: null,
+      now,
+    });
+    this.branchChatIds.set(branch.id, chatId);
+    this.chatRepo.updateLastUpdatedBranch({ id: chatId, lastUpdatedBranchId: branch.id, now });
+
+    const updatedChat = this.chatRepo.findById(chatId) ?? chat;
+    return { chat: this.toChatSummary(updatedChat), branch: this.toBranchSummary(branch) };
+  }
+
+  /**
+   * 创建临时分支：从源分支最近一个可接续的 run_end 分叉。
+   *
+   * 临时分支挂在源 chat 下，但不进入 chat 的分支列表，也不更新该 chat 的
+   * lastUpdatedBranchId；关闭承载界面时由前端删除。
+   *
+   * @throws DomainError 源分支不存在、源分支不是持久对话分支，或找不到 run_end
+   */
+  createTempBranch(sourceBranchId: string, forkRunId?: string): BranchSummary {
+    const { sourceChatId, forkEventId } = resolveForkSource(
+      this.branchRepo,
+      this.persistence,
+      sourceBranchId,
+      forkRunId
+    );
+    const branch = this.createForkedBranch({
+      chatId: sourceChatId,
+      title: '临时分支',
+      forkEventId,
+      ephemeral: true,
+      now: this.now(),
+    });
+    return this.toBranchSummary(branch);
   }
 
   /**
@@ -357,7 +468,8 @@ export class ChatService {
       request.branchId,
       request.text,
       request.images?.length ?? 0,
-      request.ephemeral
+      request.ephemeral,
+      request.chatId
     );
 
     // acquire 会 pin 住 runtime，避免启动期间被空闲回收。
@@ -411,7 +523,7 @@ export class ChatService {
         ? {
             chatId: chat.id,
             title: chat.title,
-            activeBranchId: branch.id,
+            lastUpdatedBranchId: branch.id,
             createdAt: chat.createdAt,
             updatedAt: chat.updatedAt,
             branch: this.toBranchSummary(branch),
@@ -432,15 +544,20 @@ export class ChatService {
     return true;
   }
 
-  /** 把对话行及其分支合成为 ChatSummary。 */
+  /** 把对话行及其持久分支合成为 ChatSummary；临时分支不进入 chat 分支列表。 */
   private toChatSummary(chat: ChatEntity): ChatSummary {
-    const branches = this.branchRepo.listByChat(chat.id).map(row => this.toBranchSummary(row));
-    const activeBranchId =
-      branches.find(branch => branch.id === chat.activeBranchId)?.id ?? branches[0]?.id ?? null;
+    const branches = this.branchRepo
+      .listByChat(chat.id)
+      .filter(row => !row.ephemeral)
+      .map(row => this.toBranchSummary(row));
+    const lastUpdatedBranchId =
+      branches.find(branch => branch.id === chat.lastUpdatedBranchId)?.id ??
+      branches[0]?.id ??
+      null;
     return {
       id: chat.id,
       title: chat.title,
-      activeBranchId,
+      lastUpdatedBranchId,
       branches,
       runStatus: aggregateRunStatus(branches.map(branch => branch.runStatus)),
       createdAt: chat.createdAt,
@@ -454,8 +571,8 @@ export class ChatService {
       id: row.id,
       chatId: row.chatId,
       title: row.title,
-      parentBranchId: row.parentBranchId,
       forkEventId: row.forkEventId,
+      ephemeral: row.ephemeral,
       runStatus: this.runStatusOf(row.id),
       updatedAt: row.updatedAt,
     };
@@ -491,52 +608,70 @@ export class ChatService {
   }
 
   /**
-   * 首次发送消息时补建分支行。普通分支同时创建 chat；临时分支只建 kind=temp 的 branch。
+   * 首次发送消息时补建分支行。普通分支同时创建 chat；临时分支只建 ephemeral 的 branch，
+   * 生命周期由前端持有，界面关闭时删除。
    */
   private ensureBranchRow(
     branchId: string,
     text: string,
     imageCount: number,
-    ephemeral = false
+    ephemeral = false,
+    chatId?: string | null
   ): { chatId: string | null; created: boolean } {
     const existing = this.branchRepo.findById(branchId);
     if (existing) {
       this.branchChatIds.set(branchId, existing.chatId);
       const now = this.now();
-      if (existing.chatId) {
-        // 发送新消息也要刷新对话的最近活跃时间与当前分支。
-        this.chatRepo.updateActiveBranch({
+      if (existing.chatId && !existing.ephemeral) {
+        // 持久分支的消息或分支创建都刷新对话的最近活跃分支。
+        this.chatRepo.updateLastUpdatedBranch({
           id: existing.chatId,
-          activeBranchId: branchId,
+          lastUpdatedBranchId: branchId,
           now,
         });
+      }
+      // 临时分支从来源继承占位标题，首条新消息后换成用户内容。
+      if (existing.ephemeral && existing.title === '临时分支') {
+        const nextTitle = titleFromText(text) || (imageCount > 0 ? '[图片]' : '');
+        if (nextTitle) this.branchRepo.updateTitle({ id: branchId, title: nextTitle });
       }
       return { chatId: existing.chatId, created: false };
     }
 
     const title = titleFromText(text) || (imageCount > 0 ? '[图片]' : '');
     if (ephemeral) {
-      this.branchRepo.create({ id: branchId, title, kind: 'temp', now: this.now() });
-      this.branchChatIds.set(branchId, null);
-      return { chatId: null, created: false };
+      if (!chatId || !this.chatRepo.findById(chatId)) {
+        throw new DomainError('临时分支必须属于对话');
+      }
+      this.branchRepo.create({
+        id: branchId,
+        chatId,
+        title,
+        kind: 'chat',
+        ephemeral: true,
+        now: this.now(),
+      });
+      this.branchChatIds.set(branchId, chatId);
+      return { chatId, created: false };
     }
 
-    const chatId = randomUUID();
-    this.chatRepo.create({ id: chatId, title, now: this.now() });
+    const newChatId = randomUUID();
+    this.chatRepo.create({ id: newChatId, title, now: this.now() });
     this.branchRepo.create({
       id: branchId,
-      chatId,
+      chatId: newChatId,
       title,
       kind: 'chat',
+      ephemeral: false,
       now: this.now(),
     });
-    this.chatRepo.updateActiveBranch({
-      id: chatId,
-      activeBranchId: branchId,
+    this.chatRepo.updateLastUpdatedBranch({
+      id: newChatId,
+      lastUpdatedBranchId: branchId,
       now: this.now(),
     });
-    this.branchChatIds.set(branchId, chatId);
-    return { chatId, created: true };
+    this.branchChatIds.set(branchId, newChatId);
+    return { chatId: newChatId, created: true };
   }
 
   /** 由运行时池在首次 acquire 时调用；思考级别由 streamSend 在请求前设置。 */

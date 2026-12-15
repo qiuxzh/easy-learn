@@ -2,8 +2,11 @@ import { memo, useEffect, useState, type ReactElement } from 'react';
 import { Loader2, MessageCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
+import { useTabActive } from '@/components/layout/TabActivityContext';
 import { ViewerHost } from '@/components/preview/ViewerHost';
 import { PreviewSideChat } from '@/components/preview/PreviewSideChat';
+import { FloatingChatWindow } from '@/components/chat/FloatingChatWindow';
+import { useFloatingChats } from '@/hooks/use-floating-chats';
 import { usePanelWidth } from '@/hooks/use-panel-width';
 import type { ResourceDetailDTO } from '@shared/types/library';
 
@@ -28,6 +31,8 @@ export const PreviewPage = memo(function PreviewPage({
   const [detail, setDetail] = useState<ResourceDetailDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(true);
+  const isActiveTab = useTabActive();
+  const floatingChats = useFloatingChats();
 
   const chatWidth = usePanelWidth({
     ...CHAT_PANE,
@@ -100,10 +105,25 @@ export const PreviewPage = memo(function PreviewPage({
             style={{ width: chatWidth.width }}
             className="flex min-h-0 shrink-0 flex-col bg-background"
           >
-            <PreviewSideChat onClose={() => setChatOpen(false)} />
+            <PreviewSideChat
+              onClose={() => setChatOpen(false)}
+              onOpenBranchFloat={floatingChats.openBranch}
+              onOpenExistingBranchFloat={floatingChats.openExistingBranch}
+              onOpenEmptyFloat={floatingChats.openEmpty}
+            />
           </aside>
         </>
       )}
+
+      {floatingChats.floats.map(spec => (
+        <FloatingChatWindow
+          key={spec.id}
+          spec={spec}
+          open={isActiveTab}
+          storagePrefix="preview"
+          onClose={() => floatingChats.close(spec.id)}
+        />
+      ))}
     </div>
   );
 });

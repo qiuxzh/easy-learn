@@ -1,5 +1,9 @@
 import type { AgentMessage, ProviderId } from '@shared/types/chat';
-import type { SessionLogCompaction, SessionLogEntry } from '@shared/types/chat/session';
+import type {
+  SessionLogCompaction,
+  SessionLogEntry,
+  SessionLogRunEnd,
+} from '@shared/types/chat/session';
 
 /** 由会话日志推导出的上下文快照。 */
 export interface SessionContext {
@@ -14,6 +18,28 @@ export function getLatestCompaction(entries: SessionLogEntry[]): SessionLogCompa
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
     if (entry.kind === 'compaction') {
+      return entry;
+    }
+  }
+  return null;
+}
+
+/** 在分支链上按 runId 找 run_end；找不到返回 null。 */
+export function findRunEnd(entries: SessionLogEntry[], runId: string): SessionLogRunEnd | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry.kind === 'run_end' && entry.runId === runId) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+/** 取分支链上最后一个 run_end；没有 run_end 返回 null。 */
+export function findLatestRunEnd(entries: SessionLogEntry[]): SessionLogRunEnd | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry.kind === 'run_end') {
       return entry;
     }
   }

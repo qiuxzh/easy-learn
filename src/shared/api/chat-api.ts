@@ -45,12 +45,12 @@ export interface DeleteBranchRequest {
 /** fork 的目标容器。 */
 export type ForkBranchTarget = 'same-chat' | 'new-chat';
 
-/** 从某个已落库事件 fork。 */
+/** 从某个已落库的 run_end 分叉。 */
 export interface ForkBranchRequest {
   /** 源分支。 */
   sourceBranchId: string;
-  /** 分叉事件；trace 级 fork 应传该 trace 的 run_end entry id。 */
-  forkEventId: string;
+  /** 源分支上的 run id；缺省时取该分支最新一个 run_end。 */
+  forkRunId?: string;
   /** 在同一 chat 内建分支，还是新建 chat。 */
   target: ForkBranchTarget;
   /** 新分支或新对话标题。 */
@@ -98,17 +98,21 @@ export interface StreamSendRequest {
   /** 本次运行使用的思考级别。缺省视作 medium。 */
   thinkingLevel?: ThinkingLevel;
   /**
-   * 本次创建的会话是否为临时会话。
-   * 临时会话不进对话列表，且由前端在界面关闭时删除；分支行已存在时该标记不生效。
+   * 分支不存在时，本次创建的会话是否为临时分支。
+   * 临时分支关闭界面时删除；分支行已存在时该标记不生效。
    */
   ephemeral?: boolean;
+  /**
+   * 懒创建临时分支所属的对话。临时分支必须属于某个对话；null 会被主进程拒绝。
+   */
+  chatId?: string | null;
 }
 
 /** 首次发送时新建对话的最小信息，避免为了插入列表返回完整 ChatSummary。 */
 export interface CreatedChat {
   chatId: string;
   title: string;
-  activeBranchId: string;
+  lastUpdatedBranchId: string;
   createdAt: number;
   updatedAt: number;
   branch: BranchSummary;
@@ -117,7 +121,7 @@ export interface CreatedChat {
 /** 发送消息响应。 */
 export interface StreamSendResponse {
   branchId: string;
-  /** 本次发送所属的对话；临时分支为 null。 */
+  /** 本次发送所属的对话。 */
   chatId?: string | null;
   /** 仅在本次发送新建对话时返回，供列表插入一项。 */
   createdChat?: CreatedChat | null;
