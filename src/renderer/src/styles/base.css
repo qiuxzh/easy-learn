@@ -1,3 +1,10 @@
+/* 根文档不参与滚动：第三方库往 body 追加的临时节点不能撑出整页滚动条，否则应用宽度会跳动 */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
 /* 全局元素基底：默认描边走语义色，页面底色与正文色跟随主题变量 */
 * {
   border-color: var(--border);
