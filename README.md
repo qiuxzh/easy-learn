@@ -1,47 +1,28 @@
 # easy-learn
 
-基于 Electron 的 EPUB 阅读学习应用：把电子书、AI 对话和闪卡复习放在同一个桌面工具里。
+基于 Electron 的本地学习应用：在同一个桌面工具里管理资料、阅读文档、和 AI 对话以及复习闪卡。
 
 ![截图](assets/screenshot1.png)
 
 ## 功能
 
-- **书库**：导入 EPUB 电子书，自动解析元信息与封面
-- **阅读器**：基于 foliate-js 的阅读界面，支持目录跳转、公式渲染（KaTeX），支持 EPUB 格式电子书
-- **AI 对话**：结合当前书籍内容的阅读助手，支持流式输出与多会话管理
-- **闪卡复习**：基于 ts-fsrs 的间隔重复算法，从阅读内容生成与复习卡片
-- **内容检索**：书籍自动分块并建立 BM25 索引，供 AI 按需检索
-- **多标签页**：对话 / 书库 / 闪卡以标签页形式并行打开，支持亮暗主题
+- **资料库**：导入 PDF、EPUB、Markdown 和 TXT；支持文件夹管理、搜索、排序、收藏和资料预览。
+- **阅读与处理**：PDF、EPUB 支持目录、正文和页面图片；没有文字层的 PDF 可以识别文字；PDF、EPUB 正文可分片并生成向量索引供检索使用。
+- **AI 对话**：支持流式回复、停止运行、图片与资料引用、思考级别选择、上下文压缩和工具调用（读取资料、检索正文、管理闪卡）。
+- **对话与分支**：对话支持多个分支，可以从已有分支或空白创建分支；临时聊可在侧栏或浮窗打开，关闭后即删除。
+- **闪卡复习**：基于 ts-fsrs 的间隔重复复习，支持从对话中创建和编辑闪卡。
+- **多标签页**：对话、资料库、闪卡、预览和设置以标签页并行打开，支持亮暗主题。
 
-## 如何运行
+## 快速开始
 
-### 环境要求
-
-- Node.js >= 22.22.1
-- pnpm 10
-
-### 启动
+环境要求：Node.js >= 22.22.1，pnpm 10。
 
 ```bash
-pnpm install   # 安装依赖；prepare 钩子会自动配置 Git 提交钩子
-pnpm dev       # 启动开发模式（默认带 --remote-debugging-port=9222）
+pnpm install   # 安装依赖；postinstall 会按 Electron ABI 重建 better-sqlite3
+pnpm dev       # 启动开发模式（默认开启 9222 远程调试端口）
 ```
 
-### 常用命令
-
-```bash
-pnpm build       # 编译生产产物
-pnpm test        # 运行单元测试（单次）
-pnpm test:watch  # 监听模式
-pnpm lint        # 类型检查 + ESLint
-pnpm lint:fix    # 自动修复
-pnpm format      # Prettier 格式化
-pnpm rebuild     # 改了原生依赖（better-sqlite3）后重建
-```
-
-## 技术栈
-
-Electron + electron-vite · React 19 + TypeScript · Tailwind CSS + shadcn/ui · zustand · Drizzle ORM + better-sqlite3 · foliate-js · vitest
+完整开发命令、项目结构和技术栈见 [开发说明](docs/references/development.md)。文档规范与文档入口见 [文档规范](docs/README.md)。
 
 ## 许可
 
