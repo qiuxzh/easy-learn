@@ -2,8 +2,11 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { RESOURCE_FORMATS } from '@shared/types/library';
 import type {
+  DeleteResourcesResultDTO,
   ImportFilesResult,
   ListStarredResourcesInput,
+  MoveResourcesResultDTO,
+  ResourceBatchFailureDTO,
   RejectedImportDTO,
   ResourceDTO,
   ResourceDetailDTO,
@@ -401,6 +404,84 @@ export class LibraryService {
     this.storage.removeBlobs(subtree.map(item => item.blobPath));
   }
 
+  /**
+   * 批量删除文件与文件夹；文件夹连同其全部子项一起删除。
+   *
+   * 逐项收集子树并写入；单个条目失败不会回滚已删除的其他条目。
+   */
+  deleteResources(ids: readonly string[]): DeleteResourcesResultDTO {
+    const deletedIds: string[] = [];
+    const failed: ResourceBatchFailureDTO[] = [];
+    const deleted = new Set<string>();
+
+    for (const id of new Set(ids)) {
+      if (deleted.has(id)) {
+        deletedIds.push(id);
+        continue;
+      }
+
+      let subtree: ResourceEntity[];
+      try {
+        const root = this.getEntity(id);
+        subtree = this.collectSubtree(root);
+        const subtreeIds = subtree.map(item => item.id);
+        this.transaction(() => this.resourceRepo.deleteByIds(subtreeIds));
+        for (const deletedId of subtreeIds) deleted.add(deletedId);
+      } catch (e) {
+        failed.push({ id, reason: e instanceof Error ? e.message : String(e) });
+        continue;
+      }
+
+      deletedIds.push(id);
+      const subtreeIds = subtree.map(item => item.id);
+      this.onResourcesDeleted(subtreeIds);
+      this.storage.removeBlobs(subtree.map(item => item.blobPath));
+    }
+
+    return { deletedIds, failed };
+  }
+
+  /**
+   * 批量移动文件与文件夹到同一目标目录。
+   *
+   * 逐项校验并写入；失败项不影响其他条目。目标目录本身无效时抛出，不写入任何条目。
+   */
+  moveResources(ids: readonly string[], newParentId: string | null): MoveResourcesResultDTO {
+    const uniqueIds = [...new Set(ids)];
+    if (uniqueIds.length === 0) return { moved: [], failed: [] };
+
+    if (newParentId !== null) {
+      const target = this.getEntity(newParentId);
+      if (target.kind !== 'folder') throw new DomainError('目标不是文件夹');
+    }
+
+    const moved: ResourceDTO[] = [];
+    const failed: ResourceBatchFailureDTO[] = [];
+
+    for (const id of uniqueIds) {
+      try {
+        const entity = this.getEntity(id);
+        if (entity.parentId === newParentId) {
+          moved.push(this.toDtoWithCounts(entity));
+          continue;
+        }
+
+        if (entity.kind === 'folder' && newParentId !== null) {
+          this.assertNotInside(entity.id, newParentId);
+        }
+        this.assertNameAvailable(newParentId, entity.name, entity.id);
+
+        const updatedAt = this.now();
+        this.transaction(() => this.resourceRepo.updateParent(entity.id, newParentId, updatedAt));
+        moved.push(this.toDtoWithCounts({ ...entity, parentId: newParentId, updatedAt }));
+      } catch (e) {
+        failed.push({ id, reason: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    return { moved, failed };
+  }
+
   /** 按资源 id 解析库内源文件的相对路径，供 app:// 寻址；不是文件时返回 null。 */
   resolveResourceBlob(id: string): string | null {
     const entity = this.resourceRepo.findById(id);
@@ -416,6 +497,15 @@ export class LibraryService {
     const entity = this.getEntity(id);
     if (entity.starred !== starred) this.resourceRepo.setStarred(id, starred);
     return this.toDtoWithCounts({ ...entity, starred });
+  }
+
+  /** 记录文件最近一次打开时间；只更新 lastOpenedAt，不修改修改时间。 */
+  markOpened(id: string): ResourceDTO {
+    const entity = this.getEntity(id);
+    if (entity.kind !== 'file') throw new DomainError('只有文件可以记录最近打开');
+    const lastOpenedAt = this.now();
+    this.resourceRepo.setLastOpenedAt(id, lastOpenedAt);
+    return this.toDtoWithCounts({ ...entity, lastOpenedAt });
   }
 
   /** 列出收藏的条目；`limit` 默认 200、上限 500。 */

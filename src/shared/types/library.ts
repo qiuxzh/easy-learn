@@ -118,6 +118,38 @@ export interface DeleteFolderRecursiveInput {
   id: string;
 }
 
+/** 批量删除文件与文件夹；文件夹连同其全部子项一起删除。 */
+export interface DeleteResourcesInput {
+  /** 待删除条目的 id；重复项会被去重。 */
+  ids: string[];
+}
+
+/** 批量移动文件与文件夹到同一目标目录。 */
+export interface MoveResourcesInput {
+  /** 待移动条目的 id；重复项会被去重。 */
+  ids: string[];
+  /** 新父目录 id；null 表示顶层。 */
+  newParentId: string | null;
+}
+
+/** 批量操作中未成功的单个条目。 */
+export interface ResourceBatchFailureDTO {
+  id: string;
+  reason: string;
+}
+
+/** 批量移动结果；成功与失败互不排斥。 */
+export interface MoveResourcesResultDTO {
+  moved: ResourceDTO[];
+  failed: ResourceBatchFailureDTO[];
+}
+
+/** 批量删除结果；deletedIds 是成功处理的请求 id，包含已被父目录覆盖的子项。 */
+export interface DeleteResourcesResultDTO {
+  deletedIds: string[];
+  failed: ResourceBatchFailureDTO[];
+}
+
 /** 列出收藏的条目（文件与文件夹）。 */
 export interface ListStarredResourcesInput {
   /** 返回条数，默认 200，上限 500。 */

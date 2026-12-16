@@ -42,6 +42,9 @@ export interface ResourceRepo {
   /** 更新收藏状态。 */
   setStarred(id: string, starred: boolean): void;
 
+  /** 更新最近打开时间，不修改修改时间。 */
+  setLastOpenedAt(id: string, lastOpenedAt: number): void;
+
   /** 按 id 批量删除记录；不处理磁盘文件。 */
   deleteByIds(ids: string[]): void;
 }

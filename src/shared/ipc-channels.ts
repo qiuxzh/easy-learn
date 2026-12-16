@@ -49,12 +49,18 @@ export enum IpcChannel {
   Library_DeleteFile = 'library:deleteFile',
   /** 递归删除文件夹及其全部子项（含库内源文件） */
   Library_DeleteFolderRecursive = 'library:deleteFolderRecursive',
+  /** 批量删除文件与文件夹 */
+  Library_DeleteResources = 'library:deleteResources',
+  /** 批量移动文件与文件夹 */
+  Library_MoveResources = 'library:moveResources',
   /** 列出收藏的条目 */
   Library_ListStarredResources = 'library:listStarredResources',
   /** 资料库占用的磁盘空间 */
   Library_GetStorageUsage = 'library:getStorageUsage',
   /** 设置收藏状态 */
   Library_SetStarred = 'library:setStarred',
+  /** 记录文件最近打开时间 */
+  Library_MarkOpened = 'library:markOpened',
   /** 取目录到根的路径，用于面包屑 */
   Library_GetResourcePath = 'library:getResourcePath',
   /** 取单个资料详情，含 doc_meta 里的目录缓存 */

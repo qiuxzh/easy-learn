@@ -39,39 +39,58 @@ interface DialogContentProps extends React.ComponentPropsWithoutRef<
   overlayClassName?: string;
   /** 覆盖默认关闭按钮样式，内容区没有内边距时可以用它把按钮挪到更贴角的位置。 */
   closeButtonClassName?: string;
+  /** 禁止 Radix 打开时自动聚焦内容区第一个可聚焦元素。 */
+  disableAutoFocus?: boolean;
 }
 
 // 圆角由本元素承担，滚动交给子元素：滚动条不受自身 border-radius 裁剪，overflow-y-auto 写在这里会从圆角外露出去
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, overlayClassName, closeButtonClassName, children, ...props }, ref) => (
-  <DialogPortal>
-    <DialogOverlay className={overlayClassName} />
-    <DialogPrimitive.Content
-      ref={ref}
-      className={cn(
-        'fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-hidden bg-background p-6 shadow-prominent duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:rounded-2xl',
-        className
-      )}
-      {...props}
-    >
-      {children}
-      {/* 尺寸与 hover 跟随图标键的默认档。这里是 Radix 触发器，Tooltip 必须包在外层，故直接用 Button */}
-      <DialogPrimitive.Close asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon
-          aria-label="关闭"
-          className={cn('absolute top-4 right-4', closeButtonClassName)}
-        >
-          <X />
-        </Button>
-      </DialogPrimitive.Close>
-    </DialogPrimitive.Content>
-  </DialogPortal>
-));
+>(
+  (
+    {
+      className,
+      overlayClassName,
+      closeButtonClassName,
+      disableAutoFocus,
+      onOpenAutoFocus,
+      children,
+      ...props
+    },
+    ref
+  ) => (
+    <DialogPortal>
+      <DialogOverlay className={overlayClassName} />
+      <DialogPrimitive.Content
+        ref={ref}
+        className={cn(
+          'fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-hidden bg-background p-6 shadow-prominent duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:rounded-2xl',
+          className
+        )}
+        onOpenAutoFocus={event => {
+          onOpenAutoFocus?.(event);
+          if (disableAutoFocus) event.preventDefault();
+        }}
+        {...props}
+      >
+        {children}
+        {/* 尺寸与 hover 跟随图标键的默认档。这里是 Radix 触发器，Tooltip 必须包在外层，故直接用 Button */}
+        <DialogPrimitive.Close asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label="关闭"
+            className={cn('absolute top-4 right-4', closeButtonClassName)}
+          >
+            <X />
+          </Button>
+        </DialogPrimitive.Close>
+      </DialogPrimitive.Content>
+    </DialogPortal>
+  )
+);
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (

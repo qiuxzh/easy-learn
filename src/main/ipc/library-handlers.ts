@@ -3,11 +3,13 @@ import type {
   CreateFolderInput,
   DeleteFileInput,
   DeleteFolderRecursiveInput,
+  DeleteResourcesInput,
   EmbeddingStartInput,
   ImportFilesInput,
   ImportFilesResult,
   ListChildrenInput,
   ListStarredResourcesInput,
+  MoveResourcesInput,
   GetResourcePathInput,
   RenameResourceInput,
   ReparentResourceInput,
@@ -104,6 +106,16 @@ export function registerLibraryHandlers(
     }
   );
 
+  // 批量删除，文件与文件夹可混选；逐项返回成功与失败
+  registerDirectHandler(IpcChannel.Library_DeleteResources, (request: DeleteResourcesInput) =>
+    library.deleteResources(request.ids)
+  );
+
+  // 批量移动，逐项校验并返回成功与失败
+  registerDirectHandler(IpcChannel.Library_MoveResources, (request: MoveResourcesInput) =>
+    library.moveResources(request.ids, request.newParentId)
+  );
+
   // 列出收藏的条目
   registerDirectHandler(
     IpcChannel.Library_ListStarredResources,
@@ -117,6 +129,9 @@ export function registerLibraryHandlers(
   registerDirectHandler(IpcChannel.Library_SetStarred, (request: SetStarredInput) =>
     library.setStarred(request.id, request.starred)
   );
+
+  // 预览页激活时记录最近打开时间
+  registerDirectHandler(IpcChannel.Library_MarkOpened, (id: string) => library.markOpened(id));
 
   // 取目录到根的路径，用于面包屑
   registerDirectHandler(IpcChannel.Library_GetResourcePath, (request: GetResourcePathInput) =>

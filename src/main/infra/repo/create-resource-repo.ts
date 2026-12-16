@@ -170,6 +170,10 @@ export function createResourceRepo(handle: DbHandle): ResourceRepo {
       handle.db.update(resourceTable).set({ starred }).where(eq(resourceTable.id, id)).run();
     },
 
+    setLastOpenedAt: (id, lastOpenedAt) => {
+      handle.db.update(resourceTable).set({ lastOpenedAt }).where(eq(resourceTable.id, id)).run();
+    },
+
     deleteByIds: ids => {
       for (let start = 0; start < ids.length; start += BATCH_SIZE) {
         const batch = ids.slice(start, start + BATCH_SIZE);

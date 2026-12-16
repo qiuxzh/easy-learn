@@ -136,9 +136,18 @@ function PipelineStep({
 export function ResourceDetailDrawer({
   resource,
   onClose,
+  inline = false,
+  hideMeta = false,
+  loadStateOnMount = true,
 }: {
   resource: ResourceDTO;
   onClose: () => void;
+  /** 作为弹窗内容内嵌时去掉固定侧栏与滚动容器。 */
+  inline?: boolean;
+  /** 内嵌时隐藏与弹窗头部重复的格式、大小等元数据。 */
+  hideMeta?: boolean;
+  /** 调用方已经加载过资源状态时传 false，避免重复请求。 */
+  loadStateOnMount?: boolean;
 }) {
   const task = useTaskStore(state => findOcrTask(state.tasks, resource.id));
   const embeddingTask = useTaskStore(state => findEmbeddingTask(state.tasks, resource.id));
@@ -342,8 +351,9 @@ export function ResourceDetailDrawer({
   }
 
   useEffect(() => {
+    if (!loadStateOnMount) return;
     void loadResourceState(resource.id);
-  }, [resource.id, loadResourceState]);
+  }, [loadStateOnMount, resource.id, loadResourceState]);
 
   // 任务结束（成功、失败、取消）后重新读一次域状态：识别完成会重写分片。
   useEffect(() => {
@@ -557,26 +567,38 @@ export function ResourceDetailDrawer({
     );
   }
 
-  return (
-    <aside className="absolute inset-y-0 right-0 z-20 flex w-80 flex-col border-l border-stroke-3 bg-card shadow-panel">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-stroke-3 px-3">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{resource.name}</span>
-        <IconButton label="关闭" onClick={onClose}>
-          <X />
-        </IconButton>
-      </div>
+  const Root = inline ? 'div' : 'aside';
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        <dl className="grid grid-cols-[56px_1fr] gap-x-2 gap-y-1.5 text-xs">
-          <dt className="text-muted-foreground">格式</dt>
-          <dd>{resource.format ? FORMAT_LABEL[resource.format] : '—'}</dd>
-          <dt className="text-muted-foreground">大小</dt>
-          <dd>{formatBytes(resource.sizeBytes)}</dd>
-          <dt className="text-muted-foreground">导入时间</dt>
-          <dd>{formatDate(resource.createdAt)}</dd>
-          <dt className="text-muted-foreground">页数</dt>
-          <dd>{ocrState?.pageCount ?? '—'}</dd>
-        </dl>
+  return (
+    <Root
+      className={
+        inline
+          ? 'flex flex-col'
+          : 'absolute inset-y-0 right-0 z-20 flex w-80 flex-col border-l border-stroke-3 bg-card shadow-panel'
+      }
+    >
+      {!inline && (
+        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-stroke-3 px-3">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{resource.name}</span>
+          <IconButton label="关闭" onClick={onClose}>
+            <X />
+          </IconButton>
+        </div>
+      )}
+
+      <div className={inline ? 'flex min-h-0 flex-col p-0' : 'min-h-0 flex-1 overflow-y-auto p-3'}>
+        {!hideMeta && (
+          <dl className="grid grid-cols-[56px_1fr] gap-x-2 gap-y-1.5 text-xs">
+            <dt className="text-muted-foreground">格式</dt>
+            <dd>{resource.format ? FORMAT_LABEL[resource.format] : '—'}</dd>
+            <dt className="text-muted-foreground">大小</dt>
+            <dd>{formatBytes(resource.sizeBytes)}</dd>
+            <dt className="text-muted-foreground">导入时间</dt>
+            <dd>{formatDate(resource.createdAt)}</dd>
+            <dt className="text-muted-foreground">页数</dt>
+            <dd>{ocrState?.pageCount ?? '—'}</dd>
+          </dl>
+        )}
 
         {(isPdf || isChunkable) && (
           <div className="mt-4 border-t border-stroke-3 pt-3">
@@ -777,6 +799,6 @@ export function ResourceDetailDrawer({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </aside>
+    </Root>
   );
 }

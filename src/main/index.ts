@@ -11,6 +11,14 @@ import { bootstrap, type App } from './bootstrap';
 import { createPaths, type Paths } from './paths';
 import { registerAppProtocol, registerAppProtocolPrivileges } from './app-protocol';
 
+// 开发环境可用独立用户数据目录，避免与主工作树共用数据库和缓存。
+const devUserDataDir = process.env.EASY_LEARN_USER_DATA;
+if (devUserDataDir) {
+  const resolvedUserData = path.resolve(devUserDataDir);
+  mkdirSync(resolvedUserData, { recursive: true });
+  app.setPath('userData', resolvedUserData);
+}
+
 /** 装配好的应用实例；初始化失败时保持 null。 */
 let instance: App | null = null;
 /** 是否已经进入退出流程，避免 before-quit 被二次拦截。 */

@@ -12,6 +12,7 @@ import {
   createOcrRepo,
   createRepo,
   makeEpub,
+  resource,
 } from './resource-fixtures';
 
 /** 列表与打开资料的用例不碰分片，只补类型所需的空实现。 */
@@ -32,6 +33,47 @@ function createChunkDeps(): Pick<LibraryServiceDeps, 'chunkRepo' | 'pageRepo'> {
       insertMany: () => undefined,
     },
   };
+}
+
+function createBatchService(extraEntities: ReturnType<typeof resource>[] = []) {
+  const entities = [...createEntities(), ...extraEntities];
+  const baseRepo = createRepo(entities, new Map());
+  const deletedBlobs: string[] = [];
+  const removedIds: string[] = [];
+  const repo = {
+    ...baseRepo,
+    findChildByName: (parentId: string | null, name: string) =>
+      entities.find(item => item.parentId === parentId && item.name === name),
+    updateParent: (id: string, parentId: string | null, updatedAt: number) => {
+      const entity = entities.find(item => item.id === id);
+      if (!entity) throw new Error('missing entity');
+      entity.parentId = parentId;
+      entity.updatedAt = updatedAt;
+    },
+    deleteByIds: (ids: string[]) => {
+      for (const id of ids) {
+        const index = entities.findIndex(item => item.id === id);
+        if (index >= 0) entities.splice(index, 1);
+      }
+    },
+  };
+  const storage = {
+    importFile: () => {
+      throw new Error('not used');
+    },
+    resolveBlob: () => null,
+    removeBlobs: (blobPaths: readonly (string | null)[]) => {
+      for (const blobPath of blobPaths) if (blobPath) deletedBlobs.push(blobPath);
+    },
+  } as LibraryFileStore;
+  const service = new LibraryService({
+    resourceRepo: repo,
+    storage,
+    transaction: fn => fn(),
+    ...createChunkDeps(),
+    onResourcesDeleted: ids => removedIds.push(...ids),
+  });
+  return { service, entities, deletedBlobs, removedIds };
 }
 
 function createService(): LibraryService {
@@ -282,5 +324,85 @@ describe('LibraryService 正文分片', () => {
     const service = createService();
 
     await expect(service.chunkResource('md1')).rejects.toThrow('该格式暂不支持正文分片');
+  });
+});
+
+describe('LibraryService 批量操作', () => {
+  it('批量移动逐项写入：同名冲突项失败，其他项照常移动', () => {
+    const { service, entities } = createBatchService([
+      resource({ id: 'md2', name: '笔记.md', parentId: 'f1' }),
+    ]);
+
+    const result = service.moveResources(['md1', 'epub1'], 'f1');
+
+    expect(result.moved.map(item => item.id)).toEqual(['epub1']);
+    expect(result.failed).toEqual([{ id: 'md1', reason: '同一目录下已存在同名条目' }]);
+    expect(entities.find(item => item.id === 'epub1')?.parentId).toBe('f1');
+    expect(entities.find(item => item.id === 'md1')?.parentId).toBe('f2');
+  });
+
+  it('批量移动逐项拒绝自身的子孙目录，其他项照常移动', () => {
+    const { service, entities } = createBatchService();
+
+    const result = service.moveResources(['f1', 'txt1'], 'f2');
+
+    expect(result.moved.map(item => item.id)).toEqual(['txt1']);
+    expect(result.failed).toEqual([{ id: 'f1', reason: '不能把文件夹移动到自己的子目录中' }]);
+    expect(entities.find(item => item.id === 'f1')?.parentId).toBeNull();
+    expect(entities.find(item => item.id === 'txt1')?.parentId).toBe('f2');
+  });
+
+  it('批量移动的目标目录无效时整体拒绝，不写入任何条目', () => {
+    const { service, entities } = createBatchService();
+
+    expect(() => service.moveResources(['txt1'], 'md1')).toThrow('目标不是文件夹');
+    expect(entities.find(item => item.id === 'txt1')?.parentId).toBeNull();
+  });
+
+  it('批量删除逐项写入：缺失项失败，其他项正常删除', () => {
+    const { service, entities, deletedBlobs, removedIds } = createBatchService();
+
+    const result = service.deleteResources(['f1', 'txt1', 'missing']);
+
+    expect(result.deletedIds).toEqual(['f1', 'txt1']);
+    expect(result.failed).toEqual([{ id: 'missing', reason: '资源不存在' }]);
+    expect(entities.map(item => item.id)).toEqual(['epub1']);
+    expect(deletedBlobs.sort()).toEqual(
+      ['library/md-1.md', 'library/pdf-1.pdf', 'library/txt-1.txt'].sort()
+    );
+    expect(removedIds).toContain('md1');
+    expect(removedIds).toContain('txt1');
+  });
+
+  it('批量删除父子同时选中时，子项随父项删除也算成功', () => {
+    const { service, entities } = createBatchService();
+
+    const result = service.deleteResources(['f1', 'md1', 'f1']);
+
+    expect(result.deletedIds).toEqual(['f1', 'md1']);
+    expect(result.failed).toEqual([]);
+    expect(entities.some(item => item.id === 'f1' || item.id === 'md1')).toBe(false);
+  });
+});
+
+describe('LibraryService 最近打开', () => {
+  it('记录文件的最近打开时间，不修改更新时间和归属', () => {
+    const { service, entities } = createBatchService();
+    const before = entities.find(item => item.id === 'txt1');
+
+    const result = service.markOpened('txt1');
+
+    expect(result.lastOpenedAt).not.toBeNull();
+    expect(entities.find(item => item.id === 'txt1')?.lastOpenedAt).toBe(result.lastOpenedAt);
+    expect(entities.find(item => item.id === 'txt1')?.updatedAt).toBe(before?.updatedAt);
+    expect(entities.find(item => item.id === 'txt1')?.parentId).toBe(before?.parentId);
+  });
+
+  it('文件夹和不存在的条目不能记录为最近打开', () => {
+    const { service, entities } = createBatchService();
+
+    expect(() => service.markOpened('f1')).toThrow('只有文件可以记录最近打开');
+    expect(() => service.markOpened('missing')).toThrow('资源不存在');
+    expect(entities.find(item => item.id === 'f1')?.lastOpenedAt).toBeNull();
   });
 });

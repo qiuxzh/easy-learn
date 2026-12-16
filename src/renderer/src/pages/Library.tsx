@@ -1,20 +1,33 @@
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { LibraryBrowser } from '@/components/LibraryBrowser';
 import { LibrarySidebar } from '@/components/LibrarySidebar';
 import { useLibraryStore } from '@/stores/library-store';
+import {
+  readLibraryUiPreferences,
+  writeLibraryUiPreferences,
+} from '@/utils/library-ui-preferences';
 
-/** 资料库页面：左侧导航与目录树，右侧工具栏与内容视图。 */
+/** 资料库页面：左侧导航与右侧内容区分别作为小圆角卡片排布。 */
 export const LibraryPage = memo(function LibraryPage() {
   const load = useLibraryStore(s => s.load);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => readLibraryUiPreferences().sidebarCollapsed
+  );
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  function toggleSidebar(): void {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    writeLibraryUiPreferences({ sidebarCollapsed: next });
+  }
+
   return (
-    <div className="flex h-full min-w-0">
-      <LibrarySidebar />
-      <LibraryBrowser />
+    <div className="flex h-full min-h-0 min-w-0 gap-1 bg-accent p-1">
+      {!sidebarCollapsed && <LibrarySidebar />}
+      <LibraryBrowser sidebarOpen={!sidebarCollapsed} onToggleSidebar={toggleSidebar} />
     </div>
   );
 });

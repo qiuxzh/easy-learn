@@ -23,11 +23,15 @@ import type {
   CreateFolderInput,
   DeleteFileInput,
   DeleteFolderRecursiveInput,
+  DeleteResourcesInput,
+  DeleteResourcesResultDTO,
   EmbeddingStartInput,
   ImportFilesInput,
   ImportFilesResult,
   ListChildrenInput,
   ListStarredResourcesInput,
+  MoveResourcesInput,
+  MoveResourcesResultDTO,
   GetResourcePathInput,
   RenameResourceInput,
   ReparentResourceInput,
@@ -197,6 +201,8 @@ export const api = {
       ipcRenderer.invoke(IpcChannel.Library_ReparentResource, request) as Promise<ResourceDTO>,
     setStarred: (request: SetStarredInput) =>
       ipcRenderer.invoke(IpcChannel.Library_SetStarred, request) as Promise<ResourceDTO>,
+    markOpened: (id: string) =>
+      ipcRenderer.invoke(IpcChannel.Library_MarkOpened, id) as Promise<ResourceDTO>,
     getResourcePath: (request: GetResourcePathInput) =>
       ipcRenderer.invoke(IpcChannel.Library_GetResourcePath, request) as Promise<
         ResourcePathItem[]
@@ -211,6 +217,16 @@ export const api = {
       ipcRenderer.invoke(IpcChannel.Library_DeleteFile, request) as Promise<void>,
     deleteFolderRecursive: (request: DeleteFolderRecursiveInput) =>
       ipcRenderer.invoke(IpcChannel.Library_DeleteFolderRecursive, request) as Promise<void>,
+    deleteResources: (request: DeleteResourcesInput) =>
+      ipcRenderer.invoke(
+        IpcChannel.Library_DeleteResources,
+        request
+      ) as Promise<DeleteResourcesResultDTO>,
+    moveResources: (request: MoveResourcesInput) =>
+      ipcRenderer.invoke(
+        IpcChannel.Library_MoveResources,
+        request
+      ) as Promise<MoveResourcesResultDTO>,
     resourceStates: (request: ResourceStatesInput) =>
       ipcRenderer.invoke(IpcChannel.Library_ResourceStates, request) as Promise<
         Record<string, ResourceStateDTO>

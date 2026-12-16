@@ -1,7 +1,13 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
+import type { LibraryQuickFilter } from '@/utils/library-quick-filter';
+import {
+  readLibraryUiPreferences,
+  writeLibraryUiPreferences,
+} from '@/utils/library-ui-preferences';
 import type {
   ImportFilesResult,
+  ResourceBatchFailureDTO,
   ResourceChunkStateDTO,
   ResourceDTO,
   ResourceFormat,
@@ -24,6 +30,13 @@ export interface LibraryPathItem {
 
 /** 根的展示名。 */
 const ROOT_PATH_ITEM: LibraryPathItem = { id: null, name: '资料库' };
+
+/** 批量操作结果：部分成功与失败可以同时存在。 */
+export interface LibraryBatchOutcome {
+  error: string | null;
+  succeededCount: number;
+  failed: ResourceBatchFailureDTO[];
+}
 
 /** 目录缓存的键：顶层用固定字符串，避免拿 null 当对象索引。 */
 export const LIBRARY_ROOT_KEY = '__root__';
@@ -53,16 +66,14 @@ interface LibraryState {
   path: LibraryPathItem[];
   /** 当前目录的条目。 */
   items: ResourceDTO[];
-  /** 加星条目，供侧栏收藏区展示。 */
-  starredResources: ResourceDTO[];
-  /** 目录子项缓存，供侧栏树与内容区共用。 */
+  /** 目录子项缓存，供文件夹选择器使用。 */
   childrenCache: Record<string, ResourceDTO[]>;
-  /** 目录树中已展开的文件夹。 */
-  expandedFolders: Record<string, boolean>;
   /** 内容区选中项。 */
   selectedIds: string[];
   /** 网格或详细信息。 */
   viewMode: 'grid' | 'detail';
+  /** 当前目录内的快速筛选。 */
+  quickFilter: LibraryQuickFilter;
   /** 目录视图的排序字段。 */
   sort: ResourceSort;
   /** 排序方向。 */
@@ -76,8 +87,6 @@ interface LibraryState {
   importing: boolean;
   /** 最近一次导入结果，供页面提示使用。 */
   lastImport: ImportFilesResult | null;
-  /** 目录树结构变化时递增，侧栏据此重新拉取展开的目录。 */
-  treeRevision: number;
   /** 按资源 id 缓存的正文处理状态：识别结果与分片一起读。 */
   resourceStates: Record<string, ResourceStateDTO>;
   /** 每个资源的状态加载态。 */
@@ -89,10 +98,8 @@ interface LibraryState {
 
   /** 按当前目录重新取数。 */
   load: () => Promise<string | null>;
-  /** 单独加载某目录的子项，用于侧栏树懒加载。 */
+  /** 单独加载某目录的子项，用于文件夹选择器。 */
   loadChildren: (parentId: string | null) => Promise<string | null>;
-  /** 读取加星条目，供侧栏收藏区展示。 */
-  loadStarredResources: () => Promise<void>;
   /** 打开某个目录。 */
   openFolder: (parentId: string | null) => Promise<string | null>;
   /** 读取某目录到根的路径。 */
@@ -103,9 +110,8 @@ interface LibraryState {
   setSort: (sort: ResourceSort, direction?: SortDirection) => Promise<string | null>;
   /** 修改格式过滤并重新取数。 */
   setFormats: (formats: ResourceFormat[]) => Promise<string | null>;
-  /** 展开/收起目录；首次展开时懒加载子项。 */
-  toggleFolderExpanded: (folderId: string) => void;
   setViewMode: (mode: 'grid' | 'detail') => void;
+  setQuickFilter: (filter: LibraryQuickFilter) => void;
   select: (ids: string[]) => void;
   /** 弹框导入文件到当前目录。 */
   importFiles: () => Promise<string | null>;
@@ -114,8 +120,14 @@ interface LibraryState {
   renameResource: (id: string, name: string) => Promise<string | null>;
   reparentResource: (id: string, newParentId: string | null) => Promise<string | null>;
   deleteFile: (id: string) => Promise<string | null>;
+  /** 批量删除文件与文件夹，成功与失败逐项返回。 */
+  deleteResources: (ids: string[]) => Promise<LibraryBatchOutcome>;
+  /** 批量移动文件与文件夹，成功与失败逐项返回。 */
+  moveResources: (ids: string[], newParentId: string | null) => Promise<LibraryBatchOutcome>;
   deleteFolderRecursive: (id: string) => Promise<string | null>;
   setStarred: (id: string, starred: boolean) => Promise<string | null>;
+  /** 记录预览页打开过的文件，更新最近打开时间。 */
+  markOpened: (id: string) => Promise<void>;
   /** 读取存储占用。 */
   loadStorageUsage: () => Promise<void>;
   /** 读取单个资料的正文处理状态。 */
@@ -136,11 +148,10 @@ export const useLibraryStore = create<LibraryState>()(
     view: { parentId: null },
     path: [ROOT_PATH_ITEM],
     items: [],
-    starredResources: [],
     childrenCache: {},
-    expandedFolders: {},
     selectedIds: [],
-    viewMode: 'grid',
+    viewMode: readLibraryUiPreferences().viewMode,
+    quickFilter: 'all',
     sort: 'name',
     direction: 'asc',
     formats: [],
@@ -149,7 +160,6 @@ export const useLibraryStore = create<LibraryState>()(
     storageUsageBytes: null,
     importing: false,
     lastImport: null,
-    treeRevision: 0,
     resourceStates: {},
     stateLoading: {},
     stateErrors: {},
@@ -197,6 +207,7 @@ export const useLibraryStore = create<LibraryState>()(
         state.view = { parentId };
         state.items = [];
         state.selectedIds = [];
+        state.quickFilter = 'all';
         state.error = null;
         state.path = [ROOT_PATH_ITEM];
       });
@@ -218,7 +229,11 @@ export const useLibraryStore = create<LibraryState>()(
       }
     },
 
-    refresh: async () => get().load(),
+    refresh: async () => {
+      const error = await get().load();
+      await get().loadStorageUsage();
+      return error;
+    },
 
     setSort: async (sort, direction) => {
       set(state => {
@@ -231,21 +246,22 @@ export const useLibraryStore = create<LibraryState>()(
     setFormats: async formats => {
       set(state => {
         state.formats = formats;
+        state.selectedIds = [];
       });
       return get().load();
-    },
-
-    toggleFolderExpanded: folderId => {
-      const wasExpanded = get().expandedFolders[folderId] ?? false;
-      set(state => {
-        state.expandedFolders[folderId] = !wasExpanded;
-      });
-      if (!wasExpanded && !get().childrenCache[folderId]) void get().loadChildren(folderId);
     },
 
     setViewMode: mode => {
       set(state => {
         state.viewMode = mode;
+      });
+      writeLibraryUiPreferences({ viewMode: mode });
+    },
+
+    setQuickFilter: filter => {
+      set(state => {
+        state.quickFilter = filter;
+        state.selectedIds = [];
       });
     },
 
@@ -270,11 +286,11 @@ export const useLibraryStore = create<LibraryState>()(
         set(state => {
           state.importing = false;
           state.lastImport = result;
-          state.treeRevision += 1;
         });
         if (!result.canceled) {
           await get().load();
           await get().loadChildren(parentId);
+          await get().loadStorageUsage();
         }
         return null;
       } catch (e) {
@@ -292,9 +308,6 @@ export const useLibraryStore = create<LibraryState>()(
 
       try {
         await window.api.library.createFolder({ parentId, name });
-        set(state => {
-          state.treeRevision += 1;
-        });
         await get().load();
         await get().loadChildren(parentId);
         return null;
@@ -310,7 +323,6 @@ export const useLibraryStore = create<LibraryState>()(
           state.items = state.items.map(item => (item.id === id ? updated : item));
           // 目录树与侧栏缓存里仍是旧名字，交给下次展开时重新拉取
           state.childrenCache = {};
-          state.treeRevision += 1;
         });
         return null;
       } catch (e) {
@@ -324,7 +336,6 @@ export const useLibraryStore = create<LibraryState>()(
         set(state => {
           state.childrenCache = {};
           state.selectedIds = [];
-          state.treeRevision += 1;
         });
         return get().load();
       } catch (e) {
@@ -339,12 +350,41 @@ export const useLibraryStore = create<LibraryState>()(
           state.items = state.items.filter(item => item.id !== id);
           state.selectedIds = [];
           state.childrenCache = {};
-          state.treeRevision += 1;
         });
         await get().load();
+        await get().loadStorageUsage();
         return null;
       } catch (e) {
         return String(e);
+      }
+    },
+
+    deleteResources: async ids => {
+      try {
+        const result = await window.api.library.deleteResources({ ids });
+        set(state => {
+          state.selectedIds = [];
+          state.childrenCache = {};
+        });
+        await get().load();
+        await get().loadStorageUsage();
+        return { error: null, succeededCount: result.deletedIds.length, failed: result.failed };
+      } catch (e) {
+        return { error: String(e), succeededCount: 0, failed: [] };
+      }
+    },
+
+    moveResources: async (ids, newParentId) => {
+      try {
+        const result = await window.api.library.moveResources({ ids, newParentId });
+        set(state => {
+          state.selectedIds = [];
+          state.childrenCache = {};
+        });
+        await get().load();
+        return { error: null, succeededCount: result.moved.length, failed: result.failed };
+      } catch (e) {
+        return { error: String(e), succeededCount: 0, failed: [] };
       }
     },
 
@@ -354,13 +394,13 @@ export const useLibraryStore = create<LibraryState>()(
         set(state => {
           state.childrenCache = {};
           state.selectedIds = [];
-          state.treeRevision += 1;
           if (state.view.parentId === id) {
             state.view = { parentId: null };
             state.path = [ROOT_PATH_ITEM];
           }
         });
         await get().load();
+        await get().loadStorageUsage();
         return null;
       } catch (e) {
         return String(e);
@@ -372,7 +412,6 @@ export const useLibraryStore = create<LibraryState>()(
         const updated = await window.api.library.setStarred({ id, starred });
         set(state => {
           state.items = state.items.map(item => (item.id === id ? updated : item));
-          state.treeRevision += 1;
         });
         return null;
       } catch (e) {
@@ -380,14 +419,14 @@ export const useLibraryStore = create<LibraryState>()(
       }
     },
 
-    loadStarredResources: async () => {
+    markOpened: async id => {
       try {
-        const resources = await window.api.library.listStarredResources({});
+        const updated = await window.api.library.markOpened(id);
         set(state => {
-          state.starredResources = resources;
+          state.items = state.items.map(item => (item.id === id ? updated : item));
         });
       } catch (e) {
-        console.warn('[library] loadStarredResources failed:', e);
+        console.warn('[library] markOpened failed:', e);
       }
     },
 

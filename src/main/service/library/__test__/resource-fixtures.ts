@@ -103,6 +103,10 @@ export function createRepo(entities: ResourceEntity[], docMeta: Map<string, stri
       else docMeta.set(id, value);
     },
     setStarred: () => undefined,
+    setLastOpenedAt: (id, lastOpenedAt) => {
+      const entity = entities.find(item => item.id === id);
+      if (entity) entity.lastOpenedAt = lastOpenedAt;
+    },
     deleteByIds: () => undefined,
   };
 }

@@ -9,6 +9,7 @@ import { FloatingChatWindow } from '@/components/chat/FloatingChatWindow';
 import { useFloatingChats } from '@/hooks/use-floating-chats';
 import { usePanelWidth } from '@/hooks/use-panel-width';
 import type { ResourceDetailDTO } from '@shared/types/library';
+import { useLibraryStore } from '@/stores/library-store';
 
 /** 一个 Tab 对应一份资料；resourceId 由 TabContent 从 tab.params 透传。 */
 export interface PreviewPageProps {
@@ -32,6 +33,7 @@ export const PreviewPage = memo(function PreviewPage({
   const [error, setError] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(true);
   const isActiveTab = useTabActive();
+  const markOpened = useLibraryStore(s => s.markOpened);
   const floatingChats = useFloatingChats();
 
   const chatWidth = usePanelWidth({
@@ -53,7 +55,10 @@ export const PreviewPage = memo(function PreviewPage({
     window.api.library
       .getResource(resourceId)
       .then(value => {
-        if (!cancelled) setDetail(value);
+        if (!cancelled) {
+          setDetail(value);
+          void markOpened(resourceId);
+        }
       })
       .catch(reason => {
         if (!cancelled) setError(String(reason));
@@ -62,7 +67,7 @@ export const PreviewPage = memo(function PreviewPage({
     return () => {
       cancelled = true;
     };
-  }, [resourceId]);
+  }, [markOpened, resourceId]);
 
   return (
     <div className="flex h-full min-h-0 bg-background">
