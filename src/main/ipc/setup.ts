@@ -1,6 +1,7 @@
 import type { App } from '@main/bootstrap';
 import { registerAttachmentHandlers } from './attachment-handlers';
 import { registerCardHandlers } from './card-handlers';
+import { registerQuestionBankHandlers } from './question-bank-handlers';
 import { registerLibraryHandlers } from './library-handlers';
 import { registerChatHandlers } from './chat-handlers';
 import { registerAppHandlers } from './app-handlers';
@@ -16,6 +17,7 @@ import { registerSettingsHandlers } from './settings-handlers';
 export function setupIpcHandlers(app: App): void {
   registerAttachmentHandlers(app.services.attachmentService);
   registerCardHandlers(app.services.cardService);
+  registerQuestionBankHandlers(app.services.questionBankService);
   registerLibraryHandlers(app.services.libraryService, app.services.processingStatusService);
   registerChatHandlers(app.services.chatService);
   registerSettingsHandlers(app.configService, app.services.embeddingService);

@@ -7,10 +7,12 @@ import type { Paths } from './paths';
 import type { UiEventPublisher } from './contracts/ui-event-publisher';
 import type { ModelConfig } from './contracts/model-config';
 import type { FlashcardService } from './service/flashcard-service';
+import type { QuestionBankService } from './service/question-bank-service';
 import type { ChatService } from './chat/chat-service';
 import { createAttachmentStore } from './infra/attachment-store';
 import { createRepos } from './infra/repo/repos';
 import { createCardModule } from './service/create-card-module';
+import { createQuestionBankModule } from './service/create-question-bank-module';
 import { createChatModule } from './chat/create-chat-module';
 import { EmbeddingService } from './service/embedding-service';
 import { AttachmentService } from './service/attachment-service';
@@ -44,6 +46,7 @@ export interface AppDeps {
 export interface AppServices {
   attachmentService: AttachmentService;
   cardService: FlashcardService;
+  questionBankService: QuestionBankService;
   embeddingService: EmbeddingService;
   libraryService: LibraryService;
   libraryOcrService: LibraryOcrService;
@@ -193,6 +196,7 @@ export function bootstrap(deps: AppDeps): App {
   taskService.start();
 
   const cardModule = createCardModule({ repos });
+  const questionBankModule = createQuestionBankModule({ repos });
   const chatModule = createChatModule({
     repos,
     attachmentService,
@@ -211,6 +215,7 @@ export function bootstrap(deps: AppDeps): App {
     services: {
       attachmentService,
       cardService: cardModule.cardService,
+      questionBankService: questionBankModule.questionBankService,
       embeddingService: new EmbeddingService(),
       libraryService,
       libraryOcrService,

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef } from 'react';
 import {
+  BookOpen,
   FileText,
   House,
   Layers,
@@ -71,6 +72,7 @@ const TAB_ICONS: Record<TabType, LucideIcon> = {
   'card-management': WalletCards,
   'card-browser': Layers,
   'card-review': Repeat2,
+  'question-bank': BookOpen,
   preview: FileText,
 };
 

@@ -21,6 +21,9 @@ import { createResourceChunkRepo } from './create-resource-chunk-repo';
 import type { ResourceOcrPageRepo, ResourceChunkRepo } from '@main/contracts/resource-ocr-repo';
 import type { ResourceProcessingStatusRepo } from '@main/contracts/resource-processing-status';
 import { createResourceProcessingStatusRepo } from './create-resource-processing-status-repo';
+import type { QuestionRepo, QuestionSetRepo } from '@main/contracts/question-bank-repo';
+import { createQuestionRepo } from './create-question-repo';
+import { createQuestionSetRepo } from './create-question-set-repo';
 
 /** 全应用的仓储集合，由装配根一次创建后传给各模块。 */
 export interface Repos {
@@ -37,6 +40,8 @@ export interface Repos {
   resourceOcrPageRepo: ResourceOcrPageRepo;
   resourceChunkRepo: ResourceChunkRepo;
   resourceProcessingStatusRepo: ResourceProcessingStatusRepo;
+  questionSetRepo: QuestionSetRepo;
+  questionRepo: QuestionRepo;
 }
 
 /**
@@ -64,5 +69,7 @@ export function createRepos(db: DbHandle): Repos {
     resourceOcrPageRepo: createResourceOcrPageRepo(db),
     resourceChunkRepo: createResourceChunkRepo(db),
     resourceProcessingStatusRepo: createResourceProcessingStatusRepo(db),
+    questionSetRepo: createQuestionSetRepo(db),
+    questionRepo: createQuestionRepo(db),
   };
 }

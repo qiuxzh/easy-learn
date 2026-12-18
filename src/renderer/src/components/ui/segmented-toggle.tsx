@@ -24,27 +24,31 @@ export function SegmentedToggle<T extends string>({
     0,
     options.findIndex(option => option.value === value)
   );
-  // 指示块宽度与位移都按段数算，2 段时与原先的 50% / translate-x-full 等价
-  const segmentWidth = `calc(${100 / options.length}% - 0.125rem)`;
+  const columns = `repeat(${options.length}, minmax(0, 1fr))`;
 
   return (
     <div
       className="relative inline-grid h-7 w-max shrink-0 whitespace-nowrap rounded-full bg-muted p-0.5 text-xs"
-      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: columns }}
       role="group"
       aria-label="分段切换"
     >
       <span
-        aria-hidden
-        className="absolute inset-y-0.5 left-0.5 rounded-full bg-card transition-transform duration-200 ease-out"
-        style={{ width: segmentWidth, transform: `translateX(${selectedIndex * 100}%)` }}
-      />
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0.5 grid"
+        style={{ gridTemplateColumns: columns }}
+      >
+        <span
+          className="rounded-full bg-card transition-transform duration-200 ease-out"
+          style={{ transform: `translateX(${selectedIndex * 100}%)` }}
+        />
+      </span>
       {options.map(option => (
         <button
           key={option.value}
           type="button"
           className={cn(
-            'relative z-10 cursor-pointer whitespace-nowrap rounded-full px-2.5 font-medium transition-colors',
+            'relative z-10 cursor-pointer whitespace-nowrap rounded-full px-2.5 font-medium',
             value === option.value
               ? 'font-semibold text-card-foreground'
               : 'text-muted-foreground hover:text-foreground'

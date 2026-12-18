@@ -44,6 +44,16 @@ import {
   resourceProcessingStatusTable,
   resourceProcessingStatusSQL,
 } from './resource-processing-status';
+import {
+  questionSetTable,
+  questionSetSQL,
+  questionTable,
+  questionSQL,
+  questionSetIdIndexSQL,
+  questionTagTable,
+  questionTagSQL,
+  questionTagNameIndexSQL,
+} from './question-bank';
 
 export {
   cardGroupTable,
@@ -58,6 +68,9 @@ export {
   resourceOcrPageTable,
   resourceChunkTable,
   resourceProcessingStatusTable,
+  questionSetTable,
+  questionTable,
+  questionTagTable,
 };
 export type { ResourceRow, InsertResourceRow } from './resource';
 export type { AttachmentRow, InsertAttachmentRow } from './attachment';
@@ -73,6 +86,14 @@ export type {
   ResourceProcessingStatusRow,
   InsertResourceProcessingStatusRow,
 } from './resource-processing-status';
+export type {
+  QuestionSetRow,
+  InsertQuestionSetRow,
+  QuestionRow,
+  InsertQuestionRow,
+  QuestionTagRow,
+  InsertQuestionTagRow,
+} from './question-bank';
 
 export const tableSQLs = [
   attachmentSQL,
@@ -101,4 +122,9 @@ export const tableSQLs = [
   resourceChunkSQL,
   resourceChunkResourceIdxUniqueSQL,
   resourceProcessingStatusSQL,
+  questionSetSQL,
+  questionSQL,
+  questionSetIdIndexSQL,
+  questionTagSQL,
+  questionTagNameIndexSQL,
 ];

@@ -98,6 +98,16 @@ export enum IpcChannel {
   Card_GetReviewQueue = 'card:getReviewQueue',
   Card_ReviewCard = 'card:reviewCard',
 
+  // 题库
+  QuestionBank_ListSets = 'questionBank:listSets',
+  QuestionBank_CreateSet = 'questionBank:createSet',
+  QuestionBank_ListQuestions = 'questionBank:listQuestions',
+  QuestionBank_GetQuestion = 'questionBank:getQuestion',
+  QuestionBank_CreateQuestion = 'questionBank:createQuestion',
+  QuestionBank_ListTags = 'questionBank:listTags',
+  QuestionBank_SetQuestionStarred = 'questionBank:setQuestionStarred',
+  QuestionBank_DeleteQuestion = 'questionBank:deleteQuestion',
+
   // 配置
   Config_Get = 'config:get',
   Config_Set = 'config:set',
