@@ -352,6 +352,7 @@ describe('资料向量化任务', () => {
       dimension: 8,
     }));
 
+    const onComplete = vi.fn();
     const task = createResourceEmbeddingTask({
       transaction: fn => fn(),
       embeddingConfig: createConfig('m', { batchSize: 2, concurrency: 1 }),
@@ -360,10 +361,12 @@ describe('资料向量化任务', () => {
       embedIndexRepo,
       embedVectorRepo,
       embed,
+      onComplete,
     });
 
     await task.run(createContext({ resourceId: 'r-1' }));
 
+    expect(onComplete).toHaveBeenCalledWith('r-1', expect.stringMatching(/^sha256:/));
     expect(embed).toHaveBeenCalledTimes(2);
     expect(embed.mock.calls[0][1]).toHaveLength(2);
     expect(embed.mock.calls[1][1]).toHaveLength(1);

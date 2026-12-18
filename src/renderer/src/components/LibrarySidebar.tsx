@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { HardDrive, History, Library, Star } from 'lucide-react';
+import { HardDrive, History, Library, ListChecks, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useLibraryStore } from '@/stores/library-store';
 import { formatBytes } from '@/utils/library-format';
@@ -15,10 +15,19 @@ const FILTERS: Array<{
   { value: 'recent', label: '最近打开', icon: History },
 ];
 
-/** 资料库左侧导航：全部、收藏、最近打开与存储占用。 */
-export function LibrarySidebar() {
+export type LibrarySidebarSection = 'library' | 'processing-status';
+
+/** 资料库左侧导航：资料库视图、处理状态与存储占用。 */
+export function LibrarySidebar({
+  section,
+  onSelectSection,
+}: {
+  section: LibrarySidebarSection;
+  onSelectSection: (section: LibrarySidebarSection) => void;
+}) {
   const items = useLibraryStore(s => s.items);
   const quickFilter = useLibraryStore(s => s.quickFilter);
+  const libraryActive = section === 'library';
   const setQuickFilter = useLibraryStore(s => s.setQuickFilter);
   const storageUsageBytes = useLibraryStore(s => s.storageUsageBytes);
   const loadStorageUsage = useLibraryStore(s => s.loadStorageUsage);
@@ -36,13 +45,16 @@ export function LibrarySidebar() {
       <nav className="flex flex-col gap-0.5 px-2 py-1" aria-label="资料库导航">
         <button
           type="button"
-          aria-pressed={quickFilter === 'all'}
+          aria-pressed={libraryActive && quickFilter === 'all'}
           title="返回资料库全部条目"
           className={cn(
             'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-secondary',
-            quickFilter === 'all' && 'bg-secondary font-medium'
+            libraryActive && quickFilter === 'all' && 'bg-secondary font-medium'
           )}
-          onClick={() => setQuickFilter('all')}
+          onClick={() => {
+            onSelectSection('library');
+            setQuickFilter('all');
+          }}
         >
           <Library className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">资料库</span>
@@ -50,7 +62,7 @@ export function LibrarySidebar() {
         </button>
 
         {FILTERS.map(({ value, label, icon: Icon }) => {
-          const active = quickFilter === value;
+          const active = libraryActive && quickFilter === value;
           const count = countOf(value);
 
           return (
@@ -63,7 +75,10 @@ export function LibrarySidebar() {
                 'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-secondary',
                 active && 'bg-secondary font-medium'
               )}
-              onClick={() => setQuickFilter(active ? 'all' : value)}
+              onClick={() => {
+                onSelectSection('library');
+                setQuickFilter(active ? 'all' : value);
+              }}
             >
               <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -72,6 +87,22 @@ export function LibrarySidebar() {
           );
         })}
       </nav>
+
+      <div className="mx-3 mt-2">
+        <button
+          type="button"
+          aria-pressed={section === 'processing-status'}
+          title="查看处理状态"
+          className={cn(
+            'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-secondary',
+            section === 'processing-status' && 'bg-secondary font-medium'
+          )}
+          onClick={() => onSelectSection('processing-status')}
+        >
+          <ListChecks className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate">处理状态</span>
+        </button>
+      </div>
 
       <div className="flex-1" />
 

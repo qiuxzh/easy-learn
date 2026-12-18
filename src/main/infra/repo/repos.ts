@@ -19,6 +19,8 @@ import type { TaskRepo } from '@main/contracts/task-repo';
 import { createResourceOcrPageRepo } from './create-resource-ocr-page-repo';
 import { createResourceChunkRepo } from './create-resource-chunk-repo';
 import type { ResourceOcrPageRepo, ResourceChunkRepo } from '@main/contracts/resource-ocr-repo';
+import type { ResourceProcessingStatusRepo } from '@main/contracts/resource-processing-status';
+import { createResourceProcessingStatusRepo } from './create-resource-processing-status-repo';
 
 /** 全应用的仓储集合，由装配根一次创建后传给各模块。 */
 export interface Repos {
@@ -34,6 +36,7 @@ export interface Repos {
   taskRepo: TaskRepo;
   resourceOcrPageRepo: ResourceOcrPageRepo;
   resourceChunkRepo: ResourceChunkRepo;
+  resourceProcessingStatusRepo: ResourceProcessingStatusRepo;
 }
 
 /**
@@ -60,5 +63,6 @@ export function createRepos(db: DbHandle): Repos {
     taskRepo: createTaskRepo(db),
     resourceOcrPageRepo: createResourceOcrPageRepo(db),
     resourceChunkRepo: createResourceChunkRepo(db),
+    resourceProcessingStatusRepo: createResourceProcessingStatusRepo(db),
   };
 }

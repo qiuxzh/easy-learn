@@ -40,6 +40,10 @@ import {
   resourceChunkSQL,
   resourceChunkResourceIdxUniqueSQL,
 } from './resource-chunk';
+import {
+  resourceProcessingStatusTable,
+  resourceProcessingStatusSQL,
+} from './resource-processing-status';
 
 export {
   cardGroupTable,
@@ -53,6 +57,7 @@ export {
   taskTable,
   resourceOcrPageTable,
   resourceChunkTable,
+  resourceProcessingStatusTable,
 };
 export type { ResourceRow, InsertResourceRow } from './resource';
 export type { AttachmentRow, InsertAttachmentRow } from './attachment';
@@ -64,6 +69,10 @@ export type { EmbedIndexRow, InsertEmbedIndexRow } from './embed-index';
 export type { TaskRow, InsertTaskRow } from './task';
 export type { ResourceOcrPageRow, InsertResourceOcrPageRow } from './resource-ocr-page';
 export type { ResourceChunkRow, InsertResourceChunkRow } from './resource-chunk';
+export type {
+  ResourceProcessingStatusRow,
+  InsertResourceProcessingStatusRow,
+} from './resource-processing-status';
 
 export const tableSQLs = [
   attachmentSQL,
@@ -91,4 +100,5 @@ export const tableSQLs = [
   resourceOcrPageSQL,
   resourceChunkSQL,
   resourceChunkResourceIdxUniqueSQL,
+  resourceProcessingStatusSQL,
 ];

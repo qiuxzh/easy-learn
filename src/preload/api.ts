@@ -25,7 +25,6 @@ import type {
   DeleteFolderRecursiveInput,
   DeleteResourcesInput,
   DeleteResourcesResultDTO,
-  EmbeddingStartInput,
   ImportFilesInput,
   ImportFilesResult,
   ListChildrenInput,
@@ -39,8 +38,6 @@ import type {
   ResourceDTO,
   ResourceDetailDTO,
   ResourcePathItem,
-  ResourceStateDTO,
-  ResourceStatesInput,
   SetStarredInput,
   StorageUsageDTO,
 } from '@shared/types/library';
@@ -65,8 +62,13 @@ import type {
 } from '@shared/types/flashcards';
 import { ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IpcChannel } from '@shared/ipc-channels';
-import type { OcrStartInput, OcrStartResult } from '@shared/types/ocr';
-import type { TaskEventPayload, TaskIdInput, TaskOpResult, TaskSnapshot } from '@shared/types/task';
+import type { TaskOpResult } from '@shared/types/task';
+import type {
+  ProcessingAttemptActionInput,
+  ProcessingCapabilities,
+  ProcessingStatusChangedEvent,
+  ResourceProcessingStatusView,
+} from '@shared/types/processing-status';
 import type {
   ConfigRemoveRequest,
   ConfigSetRequest,
@@ -124,40 +126,6 @@ export const api = {
     },
   },
 
-  // 后台任务
-  tasks: {
-    list: () => ipcRenderer.invoke(IpcChannel.Task_List) as Promise<TaskSnapshot[]>,
-    get: (taskId: string) =>
-      ipcRenderer.invoke(IpcChannel.Task_Get, {
-        taskId,
-      } satisfies TaskIdInput) as Promise<TaskSnapshot | null>,
-    pause: (taskId: string) =>
-      ipcRenderer.invoke(IpcChannel.Task_Pause, {
-        taskId,
-      } satisfies TaskIdInput) as Promise<TaskOpResult>,
-    resume: (taskId: string) =>
-      ipcRenderer.invoke(IpcChannel.Task_Resume, {
-        taskId,
-      } satisfies TaskIdInput) as Promise<TaskOpResult>,
-    cancel: (taskId: string) =>
-      ipcRenderer.invoke(IpcChannel.Task_Cancel, {
-        taskId,
-      } satisfies TaskIdInput) as Promise<TaskOpResult>,
-    retry: (taskId: string) =>
-      ipcRenderer.invoke(IpcChannel.Task_Retry, {
-        taskId,
-      } satisfies TaskIdInput) as Promise<TaskOpResult>,
-    dismiss: (taskId: string) =>
-      ipcRenderer.invoke(IpcChannel.Task_Dismiss, {
-        taskId,
-      } satisfies TaskIdInput) as Promise<TaskOpResult>,
-    onEvent: (callback: (event: TaskEventPayload) => void) => {
-      const listener = (_event: IpcRendererEvent, payload: TaskEventPayload) => callback(payload);
-      ipcRenderer.on(IpcChannel.Task_Event, listener);
-      return () => ipcRenderer.removeListener(IpcChannel.Task_Event, listener);
-    },
-  },
-
   // 向量模型配置：只有「这套参数能不能用」这一件事
   embedding: {
     testEndpoint: (request: TestEmbeddingEndpointRequest) =>
@@ -209,10 +177,6 @@ export const api = {
       >,
     getResource: (id: string) =>
       ipcRenderer.invoke(IpcChannel.Library_GetResource, id) as Promise<ResourceDetailDTO>,
-    resourceState: (id: string) =>
-      ipcRenderer.invoke(IpcChannel.Library_ResourceState, id) as Promise<ResourceStateDTO>,
-    chunkStart: (id: string) =>
-      ipcRenderer.invoke(IpcChannel.Library_ChunkStart, id) as Promise<ResourceChunkStateDTO>,
     deleteFile: (request: DeleteFileInput) =>
       ipcRenderer.invoke(IpcChannel.Library_DeleteFile, request) as Promise<void>,
     deleteFolderRecursive: (request: DeleteFolderRecursiveInput) =>
@@ -227,14 +191,48 @@ export const api = {
         IpcChannel.Library_MoveResources,
         request
       ) as Promise<MoveResourcesResultDTO>,
-    resourceStates: (request: ResourceStatesInput) =>
-      ipcRenderer.invoke(IpcChannel.Library_ResourceStates, request) as Promise<
-        Record<string, ResourceStateDTO>
-      >,
-    ocrStart: (request: OcrStartInput) =>
-      ipcRenderer.invoke(IpcChannel.Library_OcrStart, request) as Promise<OcrStartResult>,
-    embeddingStart: (request: EmbeddingStartInput) =>
-      ipcRenderer.invoke(IpcChannel.Library_EmbeddingStart, request) as Promise<{ taskId: string }>,
+    processingStatus: {
+      get: (resourceId: string) =>
+        ipcRenderer.invoke(
+          IpcChannel.Library_ProcessingStatus_Get,
+          resourceId
+        ) as Promise<ResourceProcessingStatusView | null>,
+      list: (resourceIds?: string[]) =>
+        ipcRenderer.invoke(IpcChannel.Library_ProcessingStatus_List, resourceIds) as Promise<
+          ResourceProcessingStatusView[]
+        >,
+      capabilities: () =>
+        ipcRenderer.invoke(
+          IpcChannel.Library_ProcessingStatus_Capabilities
+        ) as Promise<ProcessingCapabilities>,
+      onChanged: (callback: (event: ProcessingStatusChangedEvent) => void) => {
+        const listener = (_event: IpcRendererEvent, payload: ProcessingStatusChangedEvent) =>
+          callback(payload);
+        ipcRenderer.on(IpcChannel.Library_ProcessingStatus_Event, listener);
+        return () =>
+          ipcRenderer.removeListener(IpcChannel.Library_ProcessingStatus_Event, listener);
+      },
+      startOcr: (resourceId: string, restart = false) =>
+        ipcRenderer.invoke(IpcChannel.Library_ProcessingStatus_StartOcr, {
+          resourceId,
+          restart,
+        }) as Promise<{ taskId: string }>,
+      startEmbedding: (resourceId: string, force = false) =>
+        ipcRenderer.invoke(IpcChannel.Library_ProcessingStatus_StartEmbedding, {
+          resourceId,
+          force,
+        }) as Promise<{ taskId: string }>,
+      chunk: (resourceId: string) =>
+        ipcRenderer.invoke(
+          IpcChannel.Library_ProcessingStatus_Chunk,
+          resourceId
+        ) as Promise<ResourceChunkStateDTO>,
+      act: (request: ProcessingAttemptActionInput) =>
+        ipcRenderer.invoke(
+          IpcChannel.Library_ProcessingStatus_Act,
+          request
+        ) as Promise<TaskOpResult>,
+    },
   },
 
   // 附件（聊天输入）

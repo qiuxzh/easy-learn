@@ -15,6 +15,9 @@ export interface ResourceRepo {
   /** 按名称模糊查询；返回全部匹配，由调用方做范围过滤与分页。 */
   searchByName(query: string): ResourceEntity[];
 
+  /** 列出全部文件条目，按名称升序。 */
+  listFiles(): ResourceEntity[];
+
   /** 批量统计文件夹的直接子项数，按父目录 id 索引。 */
   countChildrenByParents(parentIds: string[]): Record<string, number>;
 

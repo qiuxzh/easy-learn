@@ -13,14 +13,12 @@ import type {
   GetResourcePathInput,
   RenameResourceInput,
   ReparentResourceInput,
-  ResourceStateDTO,
-  ResourceStatesInput,
   SetStarredInput,
 } from '@shared/types/library';
 import type { OcrStartInput } from '@shared/types/ocr';
+import type { ProcessingAttemptActionInput } from '@shared/types/processing-status';
 import type { LibraryService } from '@main/service/library/library-service';
-import type { LibraryOcrService } from '@main/service/library/library-ocr-service';
-import type { ResourceEmbeddingService } from '@main/service/library/resource-embedding-service';
+import type { ProcessingStatusService } from '@main/service/library/processing-status-service';
 import { pickLibraryFiles } from './dialogs';
 import { registerDirectHandler } from './register-handler';
 
@@ -30,39 +28,12 @@ import { registerDirectHandler } from './register-handler';
  * 业务失败以领域错误抛给渲染层；导入是唯一的批量入口，单条失败通过结果里的 `rejected` 返回。
  *
  * @param library 装配根持有的资料库服务
- * @param ocr 装配根持有的资料 OCR 服务
- * @param embedding 装配根持有的向量化服务
+ * @param processingStatus 装配根持有的资料综合状态中心
  */
 export function registerLibraryHandlers(
   library: LibraryService,
-  ocr: LibraryOcrService,
-  embedding: ResourceEmbeddingService
+  processingStatus: ProcessingStatusService
 ): void {
-  /** 拼出一份资料的正文处理状态；三步各自独立，只在 IPC 边界合并。 */
-  async function readResourceState(id: string): Promise<ResourceStateDTO> {
-    return {
-      ocr: await ocr.getState(id),
-      chunk: library.getChunkState(id),
-      embedding: embedding.getState(id),
-    };
-  }
-
-  /** 批量版本；列表一次拿齐识别状态、分片数与向量数。 */
-  async function readResourceStates(
-    ids: readonly string[]
-  ): Promise<Record<string, ResourceStateDTO>> {
-    const ocrStates = await ocr.getStates(ids);
-    const result: Record<string, ResourceStateDTO> = {};
-    for (const [id, ocrState] of Object.entries(ocrStates)) {
-      result[id] = {
-        ocr: ocrState,
-        chunk: library.getChunkState(id),
-        embedding: embedding.getState(id),
-      };
-    }
-    return result;
-  }
-
   // 列出某目录的直接子项
   registerDirectHandler(IpcChannel.Library_ListChildren, (request: ListChildrenInput) =>
     library.listChildren(request.parentId, request)
@@ -141,24 +112,32 @@ export function registerLibraryHandlers(
   // 预览页打开资料：取详情；EPUB 缺结构元数据时先补解析
   registerDirectHandler(IpcChannel.Library_GetResource, (id: string) => library.getResource(id));
 
-  // 读取正文处理状态；导入时已分片，这里是详情栏展示用
-  registerDirectHandler(IpcChannel.Library_ResourceState, (id: string) => readResourceState(id));
-
-  // 重新切分正文；旧分片整体替换
-  registerDirectHandler(IpcChannel.Library_ChunkStart, (id: string) => library.chunkResource(id));
-
-  // 批量读取正文处理状态，供列表展示
-  registerDirectHandler(IpcChannel.Library_ResourceStates, (request: ResourceStatesInput) =>
-    readResourceStates(request.resourceIds)
+  // 综合处理状态：单份读取与列表
+  registerDirectHandler(IpcChannel.Library_ProcessingStatus_Get, (id: string) =>
+    processingStatus.getResourceStatus(id)
+  );
+  registerDirectHandler(IpcChannel.Library_ProcessingStatus_Capabilities, () =>
+    processingStatus.getCapabilities()
+  );
+  registerDirectHandler(IpcChannel.Library_ProcessingStatus_List, (resourceIds?: string[]) =>
+    processingStatus.listResourceStatuses(resourceIds)
   );
 
-  // 启动识别；restart 为 true 时清掉旧页块与分片
-  registerDirectHandler(IpcChannel.Library_OcrStart, (request: OcrStartInput) =>
-    ocr.start(request.resourceId, { restart: request.restart })
+  // 处理操作统一从状态中心进入，调用方只给资料和阶段
+  registerDirectHandler(IpcChannel.Library_ProcessingStatus_StartOcr, (request: OcrStartInput) =>
+    processingStatus.startOcr(request.resourceId, request.restart)
   );
-
-  // 生成向量；默认只补齐缺的部分，force 为 true 时整份重写
-  registerDirectHandler(IpcChannel.Library_EmbeddingStart, (request: EmbeddingStartInput) =>
-    embedding.start(request)
+  registerDirectHandler(
+    IpcChannel.Library_ProcessingStatus_StartEmbedding,
+    (request: EmbeddingStartInput) =>
+      processingStatus.startEmbedding(request.resourceId, request.force)
+  );
+  registerDirectHandler(IpcChannel.Library_ProcessingStatus_Chunk, (id: string) =>
+    processingStatus.chunkResource(id)
+  );
+  registerDirectHandler(
+    IpcChannel.Library_ProcessingStatus_Act,
+    (request: ProcessingAttemptActionInput) =>
+      processingStatus.actAttempt(request.resourceId, request.stage, request.action)
   );
 }

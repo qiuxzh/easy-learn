@@ -96,6 +96,14 @@ export function createResourceRepo(handle: DbHandle): ResourceRepo {
         .all();
     },
 
+    listFiles: () =>
+      handle.db
+        .select()
+        .from(resourceTable)
+        .where(eq(resourceTable.kind, 'file'))
+        .orderBy(asc(resourceTable.name))
+        .all(),
+
     countChildrenByParents: parentIds => {
       const counts: Record<string, number> = {};
       for (let start = 0; start < parentIds.length; start += BATCH_SIZE) {

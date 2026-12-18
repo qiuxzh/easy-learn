@@ -39,6 +39,8 @@ export interface LibraryOcrTaskDeps {
   attachmentService: AttachmentService;
   /** 分片整体替换后调用，供上层丢弃按资料缓存的索引；测试可省略。 */
   onChunksReplaced?: (resourceId: string) => void;
+  /** 任务成功、失败或取消后调用，供上层按已落盘页校准 OCR 产物状态；测试可省略。 */
+  onSettled?: (resourceId: string) => void;
 }
 
 /**
@@ -53,10 +55,13 @@ export function createLibraryOcrTask(deps: LibraryOcrTaskDeps): TaskDefinition {
     maxConcurrency: 2,
     timeoutMs: 2 * 60 * 60 * 1000,
     run: async ctx => {
+      const resourceId = readResourceId(ctx.payload);
       try {
         await runPdfOcr(deps, ctx);
       } catch (error) {
         throw toTaskFailure(error);
+      } finally {
+        deps.onSettled?.(resourceId);
       }
     },
   };

@@ -7,8 +7,8 @@ function toChannel(event: UiEvent): string {
   switch (event.type) {
     case 'chat-feed':
       return IpcChannel.Chat_Event;
-    case 'task-event':
-      return IpcChannel.Task_Event;
+    case 'library-processing-status-event':
+      return IpcChannel.Library_ProcessingStatus_Event;
     case 'config-changed':
       return IpcChannel.Config_Changed;
   }
@@ -19,7 +19,7 @@ function toPayload(event: UiEvent): unknown {
   switch (event.type) {
     case 'chat-feed':
       return event.payload;
-    case 'task-event':
+    case 'library-processing-status-event':
       return event.event;
     case 'config-changed':
       return event.snapshot;

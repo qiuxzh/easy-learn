@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from 'react';
 import { LibraryBrowser } from '@/components/LibraryBrowser';
-import { LibrarySidebar } from '@/components/LibrarySidebar';
+import { LibrarySidebar, type LibrarySidebarSection } from '@/components/LibrarySidebar';
+import { ProcessingStatusPage } from '@/components/processing-status/ProcessingStatusPage';
 import { useLibraryStore } from '@/stores/library-store';
 import {
   readLibraryUiPreferences,
@@ -13,6 +14,7 @@ export const LibraryPage = memo(function LibraryPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => readLibraryUiPreferences().sidebarCollapsed
   );
+  const [section, setSection] = useState<LibrarySidebarSection>('library');
 
   useEffect(() => {
     void load();
@@ -26,8 +28,12 @@ export const LibraryPage = memo(function LibraryPage() {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 gap-1 bg-accent p-1">
-      {!sidebarCollapsed && <LibrarySidebar />}
-      <LibraryBrowser sidebarOpen={!sidebarCollapsed} onToggleSidebar={toggleSidebar} />
+      {!sidebarCollapsed && <LibrarySidebar section={section} onSelectSection={setSection} />}
+      {section === 'processing-status' ? (
+        <ProcessingStatusPage sidebarOpen={!sidebarCollapsed} onToggleSidebar={toggleSidebar} />
+      ) : (
+        <LibraryBrowser sidebarOpen={!sidebarCollapsed} onToggleSidebar={toggleSidebar} />
+      )}
     </div>
   );
 });

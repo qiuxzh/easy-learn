@@ -83,7 +83,7 @@ import {
   type LibraryBatchOutcome,
 } from '@/stores/library-store';
 import { useTabsStore } from '@/stores/tabs-store';
-import { useTaskStore } from '@/stores/task-store';
+import { useProcessingStatusStore } from '@/stores/processing-status-store';
 import { LibraryBreadcrumbDrop, LibraryDragItem } from '@/components/LibraryDragItem';
 import { LibraryDetailDialog } from '@/components/LibraryDetailDialog';
 import { LibraryToolbar } from '@/components/LibraryToolbar';
@@ -92,13 +92,11 @@ import { ResourceIcon } from '@/components/ResourceIcon';
 import { FORMAT_LABEL, formatBytes, formatDate } from '@/utils/library-format';
 import { matchesLibraryQuickFilter } from '@/utils/library-quick-filter';
 import {
-  collectOcrTasks,
-  describeOcrTaskFailure,
-  ocrStatusLabel,
-  ocrStatusTone,
   resolveOcrProgress,
-  resolveOcrStatus,
-} from '@/utils/library-ocr';
+  resolveProcessingDisplay,
+  describeTaskOpFailure,
+  type ProcessingDisplayTone,
+} from '@/utils/library-processing-status';
 import type { ResourceDTO, ResourceFormat, ResourceSort } from '@shared/types/library';
 import type { TaskOpResult } from '@shared/types/task';
 
@@ -117,6 +115,15 @@ const FILTER_OPTIONS: Array<{ value: 'all' | ResourceFormat; label: string }> = 
   { value: 'md', label: 'MD' },
   { value: 'txt', label: 'TXT' },
 ];
+
+/** 状态语义色映射为图标文字色。 */
+const PROCESSING_TONE_TEXT_CLASS: Record<ProcessingDisplayTone, string> = {
+  default: 'text-muted-foreground',
+  info: 'text-primary',
+  warn: 'text-warn-ink',
+  success: 'text-success-ink',
+  danger: 'text-destructive',
+};
 
 /** 当前打开的对话框。 */
 type ActiveDialog =
@@ -282,12 +289,10 @@ export function LibraryBrowser({
   const moveResources = useLibraryStore(s => s.moveResources);
   const deleteResources = useLibraryStore(s => s.deleteResources);
   const setStarred = useLibraryStore(s => s.setStarred);
-  const startOcr = useLibraryStore(s => s.startOcr);
-  const loadResourceStates = useLibraryStore(s => s.loadResourceStates);
-  const resourceStates = useLibraryStore(s => s.resourceStates);
-  const tasks = useTaskStore(s => s.tasks);
+  const startOcr = useProcessingStatusStore(s => s.startOcr);
+  const loadResourceStatuses = useProcessingStatusStore(s => s.load);
+  const processingStatuses = useProcessingStatusStore(s => s.statuses);
 
-  const ocrTasks = useMemo(() => collectOcrTasks(tasks), [tasks]);
   // 列表要显示分片数，所以 pdf 与 epub 都要读状态；识别状态仍只在 PDF 上展示。
   const stateIds = useMemo(
     () =>
@@ -319,16 +324,8 @@ export function LibraryBrowser({
   );
 
   useEffect(() => {
-    if (stateIds.length > 0) void loadResourceStates(stateIds);
-  }, [stateIds, loadResourceStates]);
-
-  const previousOcrTaskIds = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    const current = new Set(tasks.filter(task => task.taskType === 'ocr-pdf').map(task => task.id));
-    const hasSettled = [...previousOcrTaskIds.current].some(id => !current.has(id));
-    previousOcrTaskIds.current = current;
-    if (hasSettled && stateIds.length > 0) void loadResourceStates(stateIds);
-  }, [tasks, stateIds, loadResourceStates]);
+    if (stateIds.length > 0) void loadResourceStatuses(stateIds);
+  }, [stateIds, loadResourceStatuses]);
 
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -601,17 +598,32 @@ export function LibraryBrowser({
 
   function getOcrView(item: ResourceDTO) {
     if (item.kind !== 'file' || item.format !== 'pdf') return null;
-    const task = ocrTasks.get(item.id);
-    const state = resourceStates[item.id];
-    const status = resolveOcrStatus(task, state);
-    const progress = resolveOcrProgress(task, state?.ocr);
+    const state = processingStatuses[item.id];
+    const ocr = state?.ocr ?? null;
+    const display = state ? resolveProcessingDisplay(state).ocr : null;
+    const attempt = ocr?.attempt ?? null;
     return {
-      task,
       state,
-      status,
-      progress,
-      label: ocrStatusLabel(status, progress),
-      tone: ocrStatusTone(status),
+      ocr,
+      attempt,
+      display,
+      progress: ocr ? resolveOcrProgress(ocr) : null,
+      code: display?.code ?? ('unrecognized' as const),
+      label: display?.label ?? '未识别',
+      tone: display?.tone ?? ('default' as const),
+    };
+  }
+
+  function getEmbeddingView(item: ResourceDTO) {
+    const state = processingStatuses[item.id];
+    if (!state?.embedding) return null;
+    const display = resolveProcessingDisplay(state).embedding;
+    if (!display) return null;
+    return {
+      embedding: state.embedding,
+      label: display.label,
+      tone: display.tone,
+      code: display.code,
     };
   }
 
@@ -704,10 +716,12 @@ export function LibraryBrowser({
     item: ResourceDTO,
     action: 'pause' | 'resume' | 'cancel' | 'retry'
   ): Promise<void> {
-    const task = getOcrView(item)?.task;
-    if (!task) return;
+    const attempt = getOcrView(item)?.attempt;
+    if (!attempt) return;
 
-    const result: TaskOpResult = await useTaskStore.getState()[action](task.id);
+    const result: TaskOpResult = await useProcessingStatusStore
+      .getState()
+      .actAttempt(item.id, 'ocr', action);
     if (result.ok) {
       const message =
         action === 'pause'
@@ -719,7 +733,7 @@ export function LibraryBrowser({
               : '已重新排队';
       toast.success(message);
     } else {
-      toast.error(describeOcrTaskFailure(result.reason));
+      toast.error(describeTaskOpFailure(result.reason));
     }
   }
 
@@ -753,13 +767,13 @@ export function LibraryBrowser({
         )}
         {!multiple && ocr && (
           <>
-            {!ocr.task && (ocr.status === 'idle' || ocr.status === 'partial') && (
+            {!ocr.attempt && (ocr.code === 'unrecognized' || ocr.code === 'suggested') && (
               <ContextMenuItem onSelect={() => void handleOcrStart(item)}>
                 <ScanText className="h-4 w-4" />
-                {ocr.status === 'idle' ? '识别文字' : '继续识别'}
+                {(ocr.ocr?.donePages ?? 0) > 0 ? '继续识别' : '识别文字'}
               </ContextMenuItem>
             )}
-            {ocr.task?.status === 'running' && (
+            {ocr.attempt?.status === 'running' && (
               <>
                 <ContextMenuItem onSelect={() => void handleOcrTaskAction(item, 'pause')}>
                   <Pause className="h-4 w-4" />
@@ -771,7 +785,7 @@ export function LibraryBrowser({
                 </ContextMenuItem>
               </>
             )}
-            {ocr.task?.status === 'paused' && (
+            {ocr.attempt?.status === 'paused' && (
               <>
                 <ContextMenuItem onSelect={() => void handleOcrTaskAction(item, 'resume')}>
                   <Play className="h-4 w-4" />
@@ -783,13 +797,13 @@ export function LibraryBrowser({
                 </ContextMenuItem>
               </>
             )}
-            {ocr.task?.status === 'queued' && (
+            {ocr.attempt?.status === 'queued' && (
               <ContextMenuItem onSelect={() => void handleOcrTaskAction(item, 'cancel')}>
                 <Square className="h-4 w-4" />
                 取消识别
               </ContextMenuItem>
             )}
-            {ocr.task?.status === 'failed' && (
+            {ocr.attempt?.status === 'failed' && (
               <ContextMenuItem onSelect={() => void handleOcrTaskAction(item, 'retry')}>
                 <RotateCcw className="h-4 w-4" />
                 重试识别
@@ -990,6 +1004,7 @@ export function LibraryBrowser({
               <div className="flex flex-wrap gap-1">
                 {visibleItems.map(item => {
                   const ocr = getOcrView(item);
+                  const embedding = getEmbeddingView(item);
                   const targets = getActionItems(item);
                   const multiple = targets.length > 1;
                   return (
@@ -1048,44 +1063,20 @@ export function LibraryBrowser({
                                   title={`OCR：${ocr.label}`}
                                   className={cn(
                                     'inline-flex',
-                                    ocr.status === 'failed'
-                                      ? 'text-destructive'
-                                      : ocr.status === 'running' || ocr.status === 'queued'
-                                        ? 'text-primary'
-                                        : ocr.status === 'partial' || ocr.status === 'paused'
-                                          ? 'text-warn-ink'
-                                          : ocr.status === 'completed'
-                                            ? 'text-success-ink'
-                                            : 'text-muted-foreground'
+                                    PROCESSING_TONE_TEXT_CLASS[ocr.tone]
                                   )}
                                 >
                                   <ScanText className="h-3 w-3" />
                                 </span>
                               )}
-                              {resourceStates[item.id] && (
+                              {embedding && (
                                 <span
                                   role="img"
-                                  aria-label={
-                                    resourceStates[item.id].embedding.stale
-                                      ? '向量化：已过期'
-                                      : resourceStates[item.id].embedding.vectorCount > 0
-                                        ? `向量化：${resourceStates[item.id].embedding.vectorCount} 个`
-                                        : '向量化：未生成'
-                                  }
-                                  title={
-                                    resourceStates[item.id].embedding.stale
-                                      ? '向量化：已过期'
-                                      : resourceStates[item.id].embedding.vectorCount > 0
-                                        ? `向量化：${resourceStates[item.id].embedding.vectorCount} 个`
-                                        : '向量化：未生成'
-                                  }
+                                  aria-label={`向量化：${embedding.label}`}
+                                  title={`向量化：${embedding.label}`}
                                   className={cn(
                                     'inline-flex',
-                                    resourceStates[item.id].embedding.stale
-                                      ? 'text-warn-ink'
-                                      : resourceStates[item.id].embedding.vectorCount > 0
-                                        ? 'text-success-ink'
-                                        : 'text-muted-foreground'
+                                    PROCESSING_TONE_TEXT_CLASS[embedding.tone]
                                   )}
                                 >
                                   <Layers className="h-3 w-3" />
@@ -1228,7 +1219,7 @@ export function LibraryBrowser({
                                   <Badge variant="outline" tone={ocr.tone}>
                                     {ocr.label}
                                   </Badge>
-                                  {ocr.progress && ocr.status === 'running' && (
+                                  {ocr.progress && ocr.attempt?.status === 'running' && (
                                     <span
                                       className="h-1 w-8 overflow-hidden rounded-full bg-muted"
                                       aria-hidden

@@ -8,12 +8,10 @@ import {
 import type {
   ImportFilesResult,
   ResourceBatchFailureDTO,
-  ResourceChunkStateDTO,
   ResourceDTO,
   ResourceFormat,
   ResourcePathItem,
   ResourceSort,
-  ResourceStateDTO,
   SortDirection,
 } from '@shared/types/library';
 
@@ -87,15 +85,6 @@ interface LibraryState {
   importing: boolean;
   /** 最近一次导入结果，供页面提示使用。 */
   lastImport: ImportFilesResult | null;
-  /** 按资源 id 缓存的正文处理状态：识别结果与分片一起读。 */
-  resourceStates: Record<string, ResourceStateDTO>;
-  /** 每个资源的状态加载态。 */
-  stateLoading: Record<string, boolean>;
-  /** 每个资源的状态读取错误。 */
-  stateErrors: Record<string, string | null>;
-  /** 切分动作的失败原因；读取状态失败记在 stateErrors。 */
-  chunkErrors: Record<string, string | null>;
-
   /** 按当前目录重新取数。 */
   load: () => Promise<string | null>;
   /** 单独加载某目录的子项，用于文件夹选择器。 */
@@ -130,16 +119,6 @@ interface LibraryState {
   markOpened: (id: string) => Promise<void>;
   /** 读取存储占用。 */
   loadStorageUsage: () => Promise<void>;
-  /** 读取单个资料的正文处理状态。 */
-  loadResourceState: (resourceId: string) => Promise<void>;
-  /** 批量读取正文处理状态，供列表展示。 */
-  loadResourceStates: (resourceIds: readonly string[]) => Promise<void>;
-  /** 启动识别，返回任务 id。 */
-  startOcr: (resourceId: string, restart?: boolean) => Promise<string>;
-  /** 重新切分正文分片，返回切分后的状态。 */
-  chunkResource: (resourceId: string) => Promise<ResourceChunkStateDTO>;
-  /** 启动向量化，返回任务 id。 */
-  embedResource: (resourceId: string, force?: boolean) => Promise<string>;
 }
 
 /** 资料库状态仓库。 */
@@ -160,10 +139,6 @@ export const useLibraryStore = create<LibraryState>()(
     storageUsageBytes: null,
     importing: false,
     lastImport: null,
-    resourceStates: {},
-    stateLoading: {},
-    stateErrors: {},
-    chunkErrors: {},
 
     load: async () => {
       const { view, sort, direction, formats } = get();
@@ -439,98 +414,6 @@ export const useLibraryStore = create<LibraryState>()(
       } catch (e) {
         console.warn('[library] loadStorageUsage failed:', e);
       }
-    },
-
-    loadResourceState: async resourceId => {
-      set(state => {
-        state.stateLoading[resourceId] = true;
-        state.stateErrors[resourceId] = null;
-      });
-
-      try {
-        const value = await window.api.library.resourceState(resourceId);
-        set(state => {
-          state.resourceStates[resourceId] = value;
-        });
-      } catch (e) {
-        set(state => {
-          state.stateErrors[resourceId] = String(e);
-        });
-      } finally {
-        set(state => {
-          state.stateLoading[resourceId] = false;
-        });
-      }
-    },
-
-    loadResourceStates: async resourceIds => {
-      const ids = [...new Set(resourceIds)];
-      if (ids.length === 0) return;
-
-      set(state => {
-        for (const id of ids) {
-          state.stateLoading[id] = true;
-          state.stateErrors[id] = null;
-        }
-      });
-
-      try {
-        const values = await window.api.library.resourceStates({ resourceIds: ids });
-        set(state => {
-          for (const [resourceId, value] of Object.entries(values)) {
-            state.resourceStates[resourceId] = value;
-          }
-        });
-      } catch (e) {
-        set(state => {
-          for (const id of ids) state.stateErrors[id] = String(e);
-        });
-      } finally {
-        set(state => {
-          for (const id of ids) state.stateLoading[id] = false;
-        });
-      }
-    },
-
-    startOcr: async (resourceId, restart = false) => {
-      const { taskId } = await window.api.library.ocrStart({ resourceId, restart });
-      await get().loadResourceState(resourceId);
-      return taskId;
-    },
-
-    chunkResource: async resourceId => {
-      set(state => {
-        state.stateLoading[resourceId] = true;
-        state.chunkErrors[resourceId] = null;
-      });
-
-      try {
-        const value = await window.api.library.chunkStart(resourceId);
-        const current = get().resourceStates[resourceId];
-        if (current) {
-          set(state => {
-            state.resourceStates[resourceId].chunk = value;
-          });
-        } else {
-          await get().loadResourceState(resourceId);
-        }
-        return value;
-      } catch (e) {
-        set(state => {
-          state.chunkErrors[resourceId] = String(e);
-        });
-        throw e;
-      } finally {
-        set(state => {
-          state.stateLoading[resourceId] = false;
-        });
-      }
-    },
-
-    embedResource: async (resourceId, force = false) => {
-      const { taskId } = await window.api.library.embeddingStart({ resourceId, force });
-      await get().loadResourceState(resourceId);
-      return taskId;
     },
   }))
 );

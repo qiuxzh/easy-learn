@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Check,
   Layers,
@@ -26,18 +26,16 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { cn } from '@/lib/utils';
-import { useLibraryStore } from '@/stores/library-store';
-import { useTaskStore } from '@/stores/task-store';
+import { useProcessingStatusStore } from '@/stores/processing-status-store';
 import {
-  describeOcrTaskFailure,
-  findOcrTask,
-  ocrStatusLabel,
-  ocrStatusTone,
+  isChunkExpired,
+  isEmbeddingExpired,
+  resolveEmbeddingProgress,
   resolveOcrProgress,
-  resolveOcrStatus,
-} from '@/utils/library-ocr';
-import { findEmbeddingTask } from '@/utils/library-embedding';
-import { isActiveTask } from '@/utils/task-payload';
+  resolveProcessingDisplay,
+  describeTaskOpFailure,
+  type ProcessingDisplayTone,
+} from '@/utils/library-processing-status';
 import { FORMAT_LABEL, formatBytes, formatDate } from '@/utils/library-format';
 import type { ResourceDTO } from '@shared/types/library';
 import type { TaskOpResult } from '@shared/types/task';
@@ -69,6 +67,14 @@ const STEP_ICON_CLASS: Record<StepTone, string> = {
   failed: 'border-danger-border bg-danger-surface text-danger-ink',
   waiting: 'border-stroke-3 bg-card text-muted-foreground',
   soon: 'border-stroke-3 bg-transparent text-muted-foreground',
+};
+
+const STEP_TONE_BY_DISPLAY: Record<ProcessingDisplayTone, StepTone> = {
+  default: 'waiting',
+  info: 'running',
+  warn: 'warn',
+  success: 'done',
+  danger: 'failed',
 };
 
 /** 步骤图标：完成打勾，失败与待处理用感叹号，进行中转圈，其余显示步骤序号。 */
@@ -131,7 +137,7 @@ function PipelineStep({
 /**
  * 资料详情栏：属性、OCR 状态与操作。
  *
- * 任务状态读 task-store，页数与分片读 library-store，组件里按资源 id 合并。
+ * 处理状态与操作都通过资料处理状态中心。
  */
 export function ResourceDetailDrawer({
   resource,
@@ -149,76 +155,82 @@ export function ResourceDetailDrawer({
   /** 调用方已经加载过资源状态时传 false，避免重复请求。 */
   loadStateOnMount?: boolean;
 }) {
-  const task = useTaskStore(state => findOcrTask(state.tasks, resource.id));
-  const embeddingTask = useTaskStore(state => findEmbeddingTask(state.tasks, resource.id));
-  const resourceState = useLibraryStore(state => state.resourceStates[resource.id]);
-  const stateLoading = useLibraryStore(state => state.stateLoading[resource.id]);
-  const stateError = useLibraryStore(state => state.stateErrors[resource.id]);
-  const chunkError = useLibraryStore(state => state.chunkErrors[resource.id]);
-  const ocrState = resourceState?.ocr;
-  const chunkState = resourceState?.chunk;
+  const processing = useProcessingStatusStore(state => state.statuses[resource.id]);
+  const stateLoading = useProcessingStatusStore(state => state.loading[resource.id] ?? false);
+  const stateError = useProcessingStatusStore(state => state.errors[resource.id] ?? null);
+  const ocrState = processing?.ocr ?? null;
+  const chunkState = processing?.chunk ?? null;
+  const embedding = processing?.embedding ?? null;
+  const ocrAttempt = ocrState?.attempt ?? null;
+  const embeddingAttempt = embedding?.attempt ?? null;
+  const display = processing ? resolveProcessingDisplay(processing) : null;
 
-  const loadResourceState = useLibraryStore(state => state.loadResourceState);
-  const chunkResource = useLibraryStore(state => state.chunkResource);
-  const startOcr = useLibraryStore(state => state.startOcr);
-  const embedResource = useLibraryStore(state => state.embedResource);
-  const pauseTask = useTaskStore(state => state.pause);
-  const resumeTask = useTaskStore(state => state.resume);
-  const cancelTask = useTaskStore(state => state.cancel);
-  const retryTask = useTaskStore(state => state.retry);
+  const loadResourceState = useProcessingStatusStore(state => state.loadOne);
+  const chunkResource = useProcessingStatusStore(state => state.chunk);
+  const startOcr = useProcessingStatusStore(state => state.startOcr);
+  const embedResource = useProcessingStatusStore(state => state.startEmbedding);
+  const actAttempt = useProcessingStatusStore(state => state.actAttempt);
 
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<PendingConfirm | null>(null);
-  const previousTaskId = useRef<string | null>(null);
-  const previousEmbeddingTaskId = useRef<string | null>(null);
+  const [chunkError, setChunkError] = useState<string | null>(null);
 
   const isPdf = resource.kind === 'file' && resource.format === 'pdf';
   const isChunkable =
     resource.kind === 'file' && (resource.format === 'pdf' || resource.format === 'epub');
   const chunkCount = chunkState?.chunkCount ?? 0;
   const chunkedAt = chunkState?.chunkedAt ?? null;
-  const status = resolveOcrStatus(task, resourceState);
-  const progress = resolveOcrProgress(task, ocrState);
-  const label = ocrStatusLabel(status, progress);
-  const tone = ocrStatusTone(status);
+  const ocrDisplay = display?.ocr ?? null;
+  const ocrCode = ocrDisplay?.code ?? 'unrecognized';
+  const progress = ocrState ? resolveOcrProgress(ocrState) : null;
+  const ocrLabel = ocrDisplay?.label ?? '未识别';
   const percent = progress ? Math.round(progress.ratio * 100) : 0;
   const pageLine = progress ? `${progress.finished} / ${progress.total} 页` : '—';
 
-  const hasTextLayer = ocrState?.hasTextLayer === true;
-  const ocrActive = status === 'queued' || status === 'running' || status === 'paused';
-  const ocrDone = hasTextLayer || status === 'completed';
+  const hasTextLayer = processing?.hasTextLayer === true;
+  const ocrActive =
+    ocrAttempt?.status === 'queued' ||
+    ocrAttempt?.status === 'running' ||
+    ocrAttempt?.status === 'paused';
+  const ocrDone = hasTextLayer || ocrCode === 'recognized';
   const ocrTone: StepTone = ocrDone
     ? 'done'
-    : status === 'failed'
+    : ocrCode === 'failed'
       ? 'failed'
-      : status === 'queued' || status === 'running'
+      : ocrCode === 'queued' || ocrCode === 'running'
         ? 'running'
         : 'warn';
-  const ocrBadgeTone = ocrDone ? 'success' : status === 'idle' ? 'warn' : tone;
-  const ocrLabel = hasTextLayer && status === 'idle' ? '无需识别' : label;
+  const ocrBadgeTone = ocrDone ? 'success' : (ocrDisplay?.tone ?? 'default');
   /** 识别步骤的说明行：任务状态优先，其次看有没有文本层。 */
   function describeOcr(): string {
-    if (status === 'failed')
-      return `原因：${task?.error?.message ?? '没有拿到具体原因，可以重试。'}`;
-    if (status === 'completed') return '识别完成。';
-    if (status === 'partial') return '识别已中断，已完成的页会保留；继续识别会从剩下的页开始。';
+    if (ocrCode === 'failed')
+      return `原因：${ocrAttempt?.error?.message ?? '没有拿到具体原因，可以重试。'}`;
+    if (ocrCode === 'recognized') return '识别完成。';
+    if (
+      !ocrAttempt &&
+      ocrState &&
+      ocrState.pageCount !== null &&
+      ocrState.donePages > 0 &&
+      ocrState.donePages < ocrState.pageCount
+    )
+      return '识别已中断，已完成的页会保留；继续识别会从剩下的页开始。';
     if (ocrActive) return '已识别的页会保留；关闭右侧栏不会中断任务。';
     if (hasTextLayer) return '该 PDF 有文本层，无需识别；仍可重新识别。';
     return '识别完成后会自动切分正文。';
   }
 
-  const chunkStale = chunkState?.stale ?? false;
+  const chunkStale = processing ? isChunkExpired(processing) : false;
   const chunkTone: StepTone = chunkError
     ? 'failed'
     : chunkStale
       ? 'warn'
       : chunkCount > 0
         ? 'done'
-        : chunkState === undefined ||
+        : chunkState === null ||
             stateLoading ||
             ocrActive ||
             (isPdf && !ocrDone) ||
-            (isPdf && status === 'failed')
+            (isPdf && ocrCode === 'failed')
           ? 'waiting'
           : 'warn';
   const chunkBadge = chunkError ? (
@@ -253,74 +265,40 @@ export function ResourceDetailDrawer({
         ? '没有切出正文，可以先做文字识别。'
         : `最近一次切分：${formatDate(chunkedAt)}`;
     }
-    if (isPdf && status === 'failed') return '识别失败，分片已清空；重新识别完成后会重新切分。';
+    if (isPdf && ocrCode === 'failed') return '识别失败，分片已清空；重新识别完成后会重新切分。';
     return '还没有切出正文，可以现在就切分。';
   }
 
-  const embedding = resourceState?.embedding;
-  const embeddingActive = embeddingTask !== undefined && isActiveTask(embeddingTask);
-  const embeddingFailed = embeddingTask?.status === 'failed';
+  const embeddingDisplay = display?.embedding ?? null;
+  const embeddingActive =
+    embeddingAttempt?.status === 'queued' ||
+    embeddingAttempt?.status === 'running' ||
+    embeddingAttempt?.status === 'paused';
+  const embeddingFailed = embeddingAttempt?.status === 'failed';
   const modelLabel = embedding?.modelLabel ?? null;
   const vectorCount = embedding?.vectorCount ?? 0;
-  const embeddedAt = embedding?.embeddedAt ?? null;
-  const embeddingStale = embedding?.stale === true;
+  const embeddedAt = embedding?.completedAt ?? null;
+  const embeddingStale = processing ? isEmbeddingExpired(processing) : false;
   /** 换过模型后旧模型留下的向量：当前模型用不了，但界面不能当成「从没做过」。 */
   const previousModel = embedding?.previousModel ?? null;
   const embeddingPartial = vectorCount > 0 && vectorCount < chunkCount;
-  const embeddingTone: StepTone = embeddingFailed
-    ? 'failed'
-    : embeddingActive
-      ? 'running'
-      : embeddingStale || embeddingPartial || previousModel !== null
-        ? 'warn'
-        : vectorCount > 0
-          ? 'done'
-          : 'waiting';
+  const embeddingTone: StepTone = embeddingDisplay
+    ? STEP_TONE_BY_DISPLAY[embeddingDisplay.tone]
+    : 'waiting';
 
-  const embeddingProgress = embeddingTask?.progress ?? null;
-  const embeddingPercent =
-    embeddingProgress && embeddingProgress.total > 0
-      ? Math.min(Math.round((embeddingProgress.finished / embeddingProgress.total) * 100), 100)
-      : 0;
+  const embeddingProgress = embedding ? resolveEmbeddingProgress(embedding) : null;
+  const embeddingPercent = embeddingProgress
+    ? Math.min(Math.round(embeddingProgress.ratio * 100), 100)
+    : 0;
 
-  /** 向量化徽标：进行中优先，其次失败、过期与完成度。 */
+  /** 向量化徽标直接使用状态中心派生的显示状态。 */
   function renderEmbeddingBadge(): ReactNode {
-    if (embeddingActive) {
-      return (
-        <Badge variant="outline" tone="info">
-          {embeddingTask?.status === 'queued' ? '排队中' : `生成中 ${embeddingPercent}%`}
-        </Badge>
-      );
-    }
-    if (embeddingFailed) {
-      return (
-        <Badge variant="outline" tone="danger">
-          失败
-        </Badge>
-      );
-    }
-    if (embeddingStale || previousModel !== null) {
-      return (
-        <Badge variant="outline" tone="warn">
-          已过期
-        </Badge>
-      );
-    }
-    if (embeddingPartial) {
-      return (
-        <Badge variant="outline" tone="warn">
-          {vectorCount}/{chunkCount}
-        </Badge>
-      );
-    }
-    if (vectorCount > 0) {
-      return (
-        <Badge variant="outline" tone="success">
-          {vectorCount} 个
-        </Badge>
-      );
-    }
-    return <Badge variant="outline">暂无</Badge>;
+    if (!embeddingDisplay) return null;
+    return (
+      <Badge variant="outline" tone={embeddingDisplay.tone}>
+        {embeddingDisplay.label}
+      </Badge>
+    );
   }
 
   /** 向量化按钮文案：失败先重试，其余按还差多少分片决定。 */
@@ -355,24 +333,6 @@ export function ResourceDetailDrawer({
     void loadResourceState(resource.id);
   }, [loadStateOnMount, resource.id, loadResourceState]);
 
-  // 任务结束（成功、失败、取消）后重新读一次域状态：识别完成会重写分片。
-  useEffect(() => {
-    const current = task?.id ?? null;
-    if (previousTaskId.current && current === null) {
-      void loadResourceState(resource.id);
-    }
-    previousTaskId.current = current;
-  }, [task, resource.id, loadResourceState]);
-
-  // 向量化任务结束后同样重读：写入的向量数会变。
-  useEffect(() => {
-    const current = embeddingTask?.id ?? null;
-    if (previousEmbeddingTaskId.current && current === null) {
-      void loadResourceState(resource.id);
-    }
-    previousEmbeddingTaskId.current = current;
-  }, [embeddingTask, resource.id, loadResourceState]);
-
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
       if (event.key === 'Escape') onClose();
@@ -386,7 +346,7 @@ export function ResourceDetailDrawer({
     try {
       const result = await operation();
       if (result.ok) toast.success(success);
-      else toast.error(describeOcrTaskFailure(result.reason));
+      else toast.error(describeTaskOpFailure(result.reason));
     } catch (error) {
       toast.error(String(error));
     } finally {
@@ -408,10 +368,12 @@ export function ResourceDetailDrawer({
 
   async function handleChunk(): Promise<void> {
     setBusy(true);
+    setChunkError(null);
     try {
       const state = await chunkResource(resource.id);
       toast.success(`已切分 ${state.chunkCount} 个分片`);
     } catch (error) {
+      setChunkError(String(error));
       toast.error(String(error));
     } finally {
       setBusy(false);
@@ -440,10 +402,10 @@ export function ResourceDetailDrawer({
   function renderActions() {
     if (!isPdf) return null;
 
-    if (!task) {
+    if (!ocrAttempt) {
       return (
         <div className="flex flex-wrap gap-2">
-          {status !== 'completed' && ocrState && ocrState.donePages > 0 && (
+          {ocrCode !== 'recognized' && ocrState && ocrState.donePages > 0 && (
             <Button
               variant="outline"
               size="sm"
@@ -479,14 +441,14 @@ export function ResourceDetailDrawer({
       );
     }
 
-    if (task.status === 'running') {
+    if (ocrAttempt.status === 'running') {
       return (
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
             size="sm"
             disabled={busy}
-            onClick={() => void runTask(() => pauseTask(task.id), '已暂停')}
+            onClick={() => void runTask(() => actAttempt(resource.id, 'ocr', 'pause'), '已暂停')}
           >
             <Pause />
             暂停
@@ -496,7 +458,9 @@ export function ResourceDetailDrawer({
             size="sm"
             tone="danger"
             disabled={busy}
-            onClick={() => void runTask(() => cancelTask(task.id), '已取消识别')}
+            onClick={() =>
+              void runTask(() => actAttempt(resource.id, 'ocr', 'cancel'), '已取消识别')
+            }
           >
             <X />
             取消
@@ -505,14 +469,14 @@ export function ResourceDetailDrawer({
       );
     }
 
-    if (task.status === 'paused') {
+    if (ocrAttempt.status === 'paused') {
       return (
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
             size="sm"
             disabled={busy}
-            onClick={() => void runTask(() => resumeTask(task.id), '已继续')}
+            onClick={() => void runTask(() => actAttempt(resource.id, 'ocr', 'resume'), '已继续')}
           >
             <Play />
             继续
@@ -522,7 +486,9 @@ export function ResourceDetailDrawer({
             size="sm"
             tone="danger"
             disabled={busy}
-            onClick={() => void runTask(() => cancelTask(task.id), '已取消识别')}
+            onClick={() =>
+              void runTask(() => actAttempt(resource.id, 'ocr', 'cancel'), '已取消识别')
+            }
           >
             <X />
             取消
@@ -531,7 +497,7 @@ export function ResourceDetailDrawer({
       );
     }
 
-    if (task.status === 'queued') {
+    if (ocrAttempt.status === 'queued') {
       return (
         <div className="flex flex-wrap gap-2">
           <Button
@@ -539,7 +505,9 @@ export function ResourceDetailDrawer({
             size="sm"
             tone="danger"
             disabled={busy}
-            onClick={() => void runTask(() => cancelTask(task.id), '已取消识别')}
+            onClick={() =>
+              void runTask(() => actAttempt(resource.id, 'ocr', 'cancel'), '已取消识别')
+            }
           >
             <X />
             取消
@@ -554,7 +522,7 @@ export function ResourceDetailDrawer({
           variant="outline"
           size="sm"
           disabled={busy}
-          onClick={() => void runTask(() => retryTask(task.id), '已重新排队')}
+          onClick={() => void runTask(() => actAttempt(resource.id, 'ocr', 'retry'), '已重新排队')}
         >
           <RotateCcw />
           重试
@@ -620,9 +588,9 @@ export function ResourceDetailDrawer({
                     </Badge>
                   }
                 >
-                  {ocrState?.hasTextLayer === false &&
-                    status !== 'completed' &&
-                    status !== 'failed' && (
+                  {processing?.hasTextLayer === false &&
+                    ocrCode !== 'recognized' &&
+                    ocrCode !== 'failed' && (
                       <div className="mt-1.5 flex gap-1.5 text-xs leading-5 text-warn-ink">
                         <TriangleAlert className="mt-0.5 size-3 shrink-0" />
                         <span>没有检测到文本层，建议识别，否则影响资料检索质量</span>
@@ -632,13 +600,13 @@ export function ResourceDetailDrawer({
                   <p
                     className={cn(
                       'mt-1.5 text-xs leading-5',
-                      status === 'failed' ? 'text-danger-ink' : 'text-muted-foreground'
+                      ocrCode === 'failed' ? 'text-danger-ink' : 'text-muted-foreground'
                     )}
                   >
                     {describeOcr()}
                   </p>
 
-                  {progress && status !== 'completed' && status !== 'failed' && (
+                  {progress && ocrCode !== 'recognized' && ocrCode !== 'failed' && (
                     <>
                       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary">
                         <div
@@ -725,7 +693,7 @@ export function ResourceDetailDrawer({
                 {embeddingFailed && (
                   <p className="mt-1.5 text-xs leading-5 text-danger-ink">
                     原因：
-                    {readReason(embeddingTask?.error?.message ?? '没有拿到具体原因，可以重试。')}
+                    {readReason(embeddingAttempt?.error?.message ?? '没有拿到具体原因，可以重试。')}
                   </p>
                 )}
 
@@ -737,7 +705,10 @@ export function ResourceDetailDrawer({
                       tone="danger"
                       disabled={busy}
                       onClick={() =>
-                        void runTask(() => cancelTask(embeddingTask.id), '已取消向量化')
+                        void runTask(
+                          () => actAttempt(resource.id, 'embedding', 'cancel'),
+                          '已取消向量化'
+                        )
                       }
                     >
                       <X />
@@ -761,7 +732,10 @@ export function ResourceDetailDrawer({
                       }
                       onClick={() =>
                         embeddingFailed
-                          ? void runTask(() => retryTask(embeddingTask.id), '已重新排队')
+                          ? void runTask(
+                              () => actAttempt(resource.id, 'embedding', 'retry'),
+                              '已重新排队'
+                            )
                           : void handleEmbed(vectorCount >= chunkCount)
                       }
                     >

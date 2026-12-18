@@ -5,7 +5,6 @@ import { registerLibraryHandlers } from './library-handlers';
 import { registerChatHandlers } from './chat-handlers';
 import { registerAppHandlers } from './app-handlers';
 import { registerSettingsHandlers } from './settings-handlers';
-import { registerTaskHandlers } from './task-handlers';
 
 /**
  * 注册 IPC 处理器。
@@ -17,12 +16,7 @@ import { registerTaskHandlers } from './task-handlers';
 export function setupIpcHandlers(app: App): void {
   registerAttachmentHandlers(app.services.attachmentService);
   registerCardHandlers(app.services.cardService);
-  registerLibraryHandlers(
-    app.services.libraryService,
-    app.services.libraryOcrService,
-    app.services.resourceEmbeddingService
-  );
-  registerTaskHandlers(app.services.taskService);
+  registerLibraryHandlers(app.services.libraryService, app.services.processingStatusService);
   registerChatHandlers(app.services.chatService);
   registerSettingsHandlers(app.configService, app.services.embeddingService);
   registerAppHandlers();

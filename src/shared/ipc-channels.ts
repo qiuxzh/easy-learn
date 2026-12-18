@@ -65,30 +65,22 @@ export enum IpcChannel {
   Library_GetResourcePath = 'library:getResourcePath',
   /** 取单个资料详情，含 doc_meta 里的目录缓存 */
   Library_GetResource = 'library:getResource',
-  /** 读取一份资料的正文处理状态（识别 + 分片） */
-  Library_ResourceState = 'library:resourceState',
-  /** 重新切分一份资料的正文分片 */
-  Library_ChunkStart = 'library:chunkStart',
-  /** 批量读取正文处理状态，供列表展示 */
-  Library_ResourceStates = 'library:resourceStates',
-  /** 启动识别；`restart` 为 true 时清掉旧页块与分片 */
-  Library_OcrStart = 'library:ocrStart',
-  /** 按当前分片生成向量；重新触发时覆盖旧向量 */
-  Library_EmbeddingStart = 'library:embeddingStart',
-
-  // 后台任务（任务编排器）
-  /** 全部任务：排队、运行、暂停与失败 */
-  Task_List = 'task:list',
-  /** 按 id 取单个任务 */
-  Task_Get = 'task:get',
-  Task_Pause = 'task:pause',
-  Task_Resume = 'task:resume',
-  Task_Cancel = 'task:cancel',
-  Task_Retry = 'task:retry',
-  /** 忽略失败任务，删除记录 */
-  Task_Dismiss = 'task:dismiss',
-  /** 主进程推给渲染层的任务事件 */
-  Task_Event = '#task:event',
+  /** 读取一份资料的综合处理状态 */
+  Library_ProcessingStatus_Get = 'library:processingStatusGet',
+  /** 读取页面级处理能力（OCR / 向量模型是否可用） */
+  Library_ProcessingStatus_Capabilities = 'library:processingStatusCapabilities',
+  /** 列出资料的综合处理状态；不传 resourceIds 时列出全部文件 */
+  Library_ProcessingStatus_List = 'library:processingStatusList',
+  /** 资料处理状态变化；渲染层据此重新获取状态 */
+  Library_ProcessingStatus_Event = '#library:processingStatusEvent',
+  /** 开始或重新开始 OCR */
+  Library_ProcessingStatus_StartOcr = 'library:processingStatusStartOcr',
+  /** 开始或重新开始向量化 */
+  Library_ProcessingStatus_StartEmbedding = 'library:processingStatusStartEmbedding',
+  /** 同步重切正文分片 */
+  Library_ProcessingStatus_Chunk = 'library:processingStatusChunk',
+  /** 对某阶段当前尝试执行暂停、继续、取消、重试 */
+  Library_ProcessingStatus_Act = 'library:processingStatusAct',
 
   // 附件（聊天输入）
   /** 附件入库：落盘图片字节或弹框选择，返回图片引用 */

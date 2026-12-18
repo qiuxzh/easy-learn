@@ -29,7 +29,7 @@ export type OcrPageBlock =
   | { type: OcrTextBlockType; text: string; bbox: OcrRect | null }
   | { type: 'image'; attachmentId: string; bbox: OcrRect | null };
 
-/** 资料库 OCR 的域状态；任务状态统一从 task-store 读取。 */
+/** 资料库 OCR 的域状态。 */
 export interface ResourceOcrStateDTO {
   /** 是否提供识别入口：PDF 恒为 true，其它格式 false。 */
   applicable: boolean;

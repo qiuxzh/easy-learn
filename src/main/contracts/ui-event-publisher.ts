@@ -1,6 +1,6 @@
 import type { ChatFeedPayload } from '@shared/api/chat-api';
 import type { ConfigSnapshot } from '@shared/config';
-import type { TaskEventPayload } from '@shared/types/task';
+import type { ProcessingStatusChangedEvent } from '@shared/types/processing-status';
 
 /**
  * 主进程需要主动推给渲染层的事件。
@@ -10,7 +10,7 @@ import type { TaskEventPayload } from '@shared/types/task';
  */
 export type UiEvent =
   | { type: 'chat-feed'; payload: ChatFeedPayload }
-  | { type: 'task-event'; event: TaskEventPayload }
+  | { type: 'library-processing-status-event'; event: ProcessingStatusChangedEvent }
   | { type: 'config-changed'; snapshot: ConfigSnapshot };
 
 /** 事件出口。业务代码只 publish，不知道接收方是窗口、日志还是测试替身。 */

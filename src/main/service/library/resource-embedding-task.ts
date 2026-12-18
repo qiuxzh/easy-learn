@@ -42,6 +42,8 @@ export interface ResourceEmbeddingTaskDeps {
   embedVectorRepo: EmbedVectorRepo;
   /** 向量化调用；省略时用真实实现。 */
   embed?: EmbedCall;
+  /** 整份资料向量化成功后调用，携带本次实际使用的模型指纹；测试可省略。 */
+  onComplete?: (resourceId: string, modelFingerprint: string) => void;
 }
 
 /**
@@ -134,6 +136,8 @@ async function runEmbedding(deps: ResourceEmbeddingTaskDeps, ctx: TaskContext): 
 
   // 新空间的向量已经写完，旧模型为这份资料留下的向量再也不会被用到，顺手清掉
   if (table) purgeOtherSpaces(deps, resourceId, table.tableName);
+
+  deps.onComplete?.(resourceId, model.fingerprint);
 }
 
 /**

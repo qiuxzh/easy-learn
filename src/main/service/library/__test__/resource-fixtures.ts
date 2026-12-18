@@ -87,6 +87,7 @@ export function createRepo(entities: ResourceEntity[], docMeta: Map<string, stri
           return left.name < right.name ? -1 : 1;
         }),
     searchByName: query => entities.filter(item => item.name.includes(query)),
+    listFiles: () => entities.filter(item => item.kind === 'file'),
     countChildrenByParents: ids => {
       const result: Record<string, number> = {};
       for (const id of ids) result[id] = entities.filter(item => item.parentId === id).length;

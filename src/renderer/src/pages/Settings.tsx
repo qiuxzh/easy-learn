@@ -6,7 +6,7 @@ import { OcrSettings } from '@/components/settings/OcrSettings';
 import { ReaderSettings } from '@/components/settings/ReaderSettings';
 
 /** 配置页左侧的分组类型。 */
-type SettingsSection = 'general' | 'appearance' | 'reader' | 'models' | 'ocr';
+export type SettingsSection = 'general' | 'appearance' | 'reader' | 'models' | 'ocr';
 
 /** 左侧配置分组。 */
 const SETTINGS_SECTIONS: Array<{ value: SettingsSection; label: string }> = [
@@ -20,11 +20,17 @@ const SETTINGS_SECTIONS: Array<{ value: SettingsSection; label: string }> = [
 interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 打开时定位到指定分组；缺省为通用。 */
+  initialSection?: SettingsSection;
 }
 
 /** 设置弹窗骨架，具体配置项后续按分组补充。 */
-export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
-  const [activeSection, setActiveSection] = useState<SettingsSection>('general');
+export function SettingsDialog({
+  open,
+  onOpenChange,
+  initialSection = 'general',
+}: SettingsDialogProps) {
+  const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

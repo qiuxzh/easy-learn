@@ -23,3 +23,4 @@ library 模块管理资料库：把用户导入的文件保存为可浏览、可
 - [OCR](../../etl/docs/ocr.md)
 - [向量数据库](../../../infra/docs/向量数据库.md)
 - [附件](../../attachment/docs/attachments.md)
+- [资料处理](资料处理.md)

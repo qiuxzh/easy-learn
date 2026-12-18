@@ -24,7 +24,7 @@ import { LibraryOcrService } from './service/library/library-ocr-service';
 import { createLibraryOcrTask } from './service/library/library-ocr-task';
 import { createResourceEmbeddingTask } from './service/library/resource-embedding-task';
 import { ResourceEmbeddingService } from './service/library/resource-embedding-service';
-import { toTaskEventPayload } from './service/task/task-event-mapper';
+import { ProcessingStatusService } from './service/library/processing-status-service';
 
 /** 装配应用需要的底层输入。 */
 export interface AppDeps {
@@ -48,6 +48,7 @@ export interface AppServices {
   libraryService: LibraryService;
   libraryOcrService: LibraryOcrService;
   resourceEmbeddingService: ResourceEmbeddingService;
+  processingStatusService: ProcessingStatusService;
   chatService: ChatService;
   taskService: TaskScheduler;
 }
@@ -85,6 +86,7 @@ export function bootstrap(deps: AppDeps): App {
 
   const attachmentStore = createAttachmentStore(deps.paths);
   const repos = createRepos(db);
+  let processingStatusService: ProcessingStatusService;
   const resourceRetrievalService = new ResourceRetrievalService({
     chunkRepo: repos.resourceChunkRepo,
   });
@@ -107,7 +109,11 @@ export function bootstrap(deps: AppDeps): App {
     pageRepo: repos.resourceOcrPageRepo,
     chunkRepo: repos.resourceChunkRepo,
     attachmentService,
-    onChunksReplaced: resourceId => resourceRetrievalService.invalidate(resourceId),
+    onChunksReplaced: resourceId => {
+      resourceRetrievalService.invalidate(resourceId);
+      processingStatusService.refreshChunk(resourceId);
+    },
+    onSettled: resourceId => processingStatusService.refreshOcr(resourceId),
   });
 
   const resourceEmbeddingTask = createResourceEmbeddingTask({
@@ -117,16 +123,16 @@ export function bootstrap(deps: AppDeps): App {
     chunkRepo: repos.resourceChunkRepo,
     embedIndexRepo: repos.embedIndexRepo,
     embedVectorRepo: repos.embedVectorRepo,
+    onComplete: (resourceId, modelFingerprint) => {
+      processingStatusService.markEmbeddingComplete(resourceId, modelFingerprint);
+    },
   });
 
   const taskService = new TaskScheduler({
     taskRepo: repos.taskRepo,
     definitions: [libraryOcrTask, resourceEmbeddingTask],
     workspace: createTaskWorkspace(deps.paths.taskWorkDir),
-    onEvent: event => events.publish({ type: 'task-event', event: toTaskEventPayload(event) }),
   });
-  taskService.start();
-
   const libraryOcrService = new LibraryOcrService({
     paths: deps.paths,
     transaction: fn => db.transaction(fn),
@@ -157,8 +163,34 @@ export function bootstrap(deps: AppDeps): App {
       resourceEmbeddingService.dropVectors(ids);
     },
     // 导入与手动重切都会替换分片，同样要丢弃按资料缓存的索引
-    onChunksReplaced: resourceId => resourceRetrievalService.invalidate(resourceId),
+    onChunksReplaced: resourceId => {
+      resourceRetrievalService.invalidate(resourceId);
+      processingStatusService.refreshChunk(resourceId);
+    },
+    onFileImported: resourceId => {
+      processingStatusService.refreshOcr(resourceId);
+      processingStatusService.refreshChunk(resourceId);
+    },
   });
+
+  processingStatusService = new ProcessingStatusService({
+    statusRepo: repos.resourceProcessingStatusRepo,
+    resourceRepo: repos.resourceRepo,
+    pageRepo: repos.resourceOcrPageRepo,
+    chunkRepo: repos.resourceChunkRepo,
+    embedIndexRepo: repos.embedIndexRepo,
+    embedVectorRepo: repos.embedVectorRepo,
+    embeddingConfig,
+    ocrConfig,
+    taskRepo: repos.taskRepo,
+    taskService,
+    libraryOcrService,
+    resourceEmbeddingService,
+    libraryService,
+    events,
+  });
+  taskService.subscribe(event => processingStatusService.handleTaskEvent(event));
+  taskService.start();
 
   const cardModule = createCardModule({ repos });
   const chatModule = createChatModule({
@@ -183,6 +215,7 @@ export function bootstrap(deps: AppDeps): App {
       libraryService,
       libraryOcrService,
       resourceEmbeddingService,
+      processingStatusService,
       chatService: chatModule.chatService,
       taskService,
     },

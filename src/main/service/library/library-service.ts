@@ -104,6 +104,8 @@ export interface LibraryServiceDeps {
   onResourcesDeleted?: (resourceIds: readonly string[]) => void;
   /** 分片整体替换后调用，供上层丢弃按资料缓存的索引；测试可省略。 */
   onChunksReplaced?: (resourceId: string) => void;
+  /** 导入的文件及自动分片处理结束后调用；测试可省略。 */
+  onFileImported?: (resourceId: string) => void;
 }
 
 /** 资料列表的一行；供 AI 工具识别资料与选择读取工具。 */
@@ -162,6 +164,7 @@ export class LibraryService {
   private readonly now: () => number;
   private readonly onResourcesDeleted: (resourceIds: readonly string[]) => void;
   private readonly onChunksReplaced: (resourceId: string) => void;
+  private readonly onFileImported: (resourceId: string) => void;
 
   constructor(deps: LibraryServiceDeps) {
     this.resourceRepo = deps.resourceRepo;
@@ -172,6 +175,7 @@ export class LibraryService {
     this.now = deps.now ?? Date.now;
     this.onResourcesDeleted = deps.onResourcesDeleted ?? (() => {});
     this.onChunksReplaced = deps.onChunksReplaced ?? (() => {});
+    this.onFileImported = deps.onFileImported ?? (() => {});
   }
 
   /** 列出某目录的直接子项；`parentId` 为 null 表示顶层。 */
@@ -327,6 +331,8 @@ export class LibraryService {
           console.error('[LibraryService] chunk failed:', sourcePath, e);
         }
       }
+
+      this.onFileImported(id);
     }
 
     return { canceled: false, imported, rejected };
