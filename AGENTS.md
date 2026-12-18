@@ -1,6 +1,6 @@
 # AGENTS.md
 
-learn-app 是一个基于electron的本地学习应用。支持AI对话、资料查看和管理等功能
+easy-learn（原learn-app） 是一个基于electron的本地学习应用。支持AI对话、资料查看和管理等功能
 
 ## 工作原则
 
