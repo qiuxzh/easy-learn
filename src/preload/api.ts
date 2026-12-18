@@ -63,6 +63,18 @@ import type {
   ReviewQueueRequest,
   SaveCardRequest,
 } from '@shared/types/flashcards';
+import type {
+  CreateQuestionRequest,
+  CreateQuestionSetRequest,
+  DeleteQuestionRequest,
+  QuestionDeleteResult,
+  QuestionListResult,
+  QuestionResult,
+  QuestionSetListResult,
+  QuestionSetResult,
+  QuestionTagListResult,
+  SetQuestionStarredRequest,
+} from '@shared/api/question-bank-api';
 import { ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IpcChannel } from '@shared/ipc-channels';
 import type { OcrStartInput, OcrStartResult } from '@shared/types/ocr';
@@ -240,6 +252,35 @@ export const api = {
   // 附件（聊天输入）
   storeAttachments: (req: AttachmentStoreRequest) =>
     ipcRenderer.invoke(IpcChannel.Attachment_Store, req) as Promise<ImageContent[]>,
+
+  // 题库
+  questionBank: {
+    listSets: () =>
+      ipcRenderer.invoke(IpcChannel.QuestionBank_ListSets) as Promise<QuestionSetListResult>,
+    createSet: (request: CreateQuestionSetRequest) =>
+      ipcRenderer.invoke(IpcChannel.QuestionBank_CreateSet, request) as Promise<QuestionSetResult>,
+    listQuestions: (setId: string) =>
+      ipcRenderer.invoke(IpcChannel.QuestionBank_ListQuestions, setId) as Promise<QuestionListResult>,
+    getQuestion: (id: string) =>
+      ipcRenderer.invoke(IpcChannel.QuestionBank_GetQuestion, id) as Promise<QuestionResult>,
+    createQuestion: (request: CreateQuestionRequest) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_CreateQuestion,
+        request
+      ) as Promise<QuestionResult>,
+    listTags: (setId: string) =>
+      ipcRenderer.invoke(IpcChannel.QuestionBank_ListTags, setId) as Promise<QuestionTagListResult>,
+    setQuestionStarred: (request: SetQuestionStarredRequest) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_SetQuestionStarred,
+        request
+      ) as Promise<QuestionResult>,
+    deleteQuestion: (request: DeleteQuestionRequest) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_DeleteQuestion,
+        request
+      ) as Promise<QuestionDeleteResult>,
+  },
 
   // 闪卡
   listCardGroups: () =>

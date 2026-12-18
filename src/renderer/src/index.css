@@ -85,6 +85,13 @@
   --color-info-ink: var(--info-ink);
   --color-info-border: var(--info-border);
 
+  /* 难度点阵：从易到难的独立色阶，不复用 warn/success 等状态色 */
+  --color-difficulty-easy: var(--difficulty-easy);
+  --color-difficulty-fairly-easy: var(--difficulty-fairly-easy);
+  --color-difficulty-medium: var(--difficulty-medium);
+  --color-difficulty-fairly-hard: var(--difficulty-fairly-hard);
+  --color-difficulty-hard: var(--difficulty-hard);
+
   /*
    * 圆角刻度：按组件角色与高度分档，只允许 xs/sm/md/lg/xl/2xl 六个类。
    * 控件 8/12、卡片 20、浮层面板 24，spec 的 arbitrary-radius 规则强制。
@@ -196,6 +203,12 @@
   --info-surface: rgb(240 249 255);
   --info-ink: rgb(3 105 161);
   --info-border: rgb(186 230 253);
+  /* 难度点阵（亮色）：绿 → 青 → 金 → 橙 → 红，与状态色互不复用 */
+  --difficulty-easy: rgb(47 158 68);
+  --difficulty-fairly-easy: rgb(12 133 153);
+  --difficulty-medium: rgb(202 138 4);
+  --difficulty-fairly-hard: rgb(232 89 12);
+  --difficulty-hard: rgb(220 38 38);
 }
 
 .dark {
@@ -257,6 +270,12 @@
   --info-surface: rgb(8 47 73);
   --info-ink: rgb(125 211 252);
   --info-border: rgb(12 74 110);
+  /* 难度点阵（暗色）：提高明度，保证小圆点在深色卡片上仍然清楚 */
+  --difficulty-easy: rgb(105 219 124);
+  --difficulty-fairly-easy: rgb(102 217 232);
+  --difficulty-medium: rgb(250 190 50);
+  --difficulty-fairly-hard: rgb(255 146 43);
+  --difficulty-hard: rgb(255 107 107);
 }
 
 /*

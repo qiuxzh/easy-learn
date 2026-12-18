@@ -9,6 +9,7 @@ export type TabType =
   | 'card-management'
   | 'card-browser'
   | 'card-review'
+  | 'question-bank'
   | 'preview';
 
 /** 新增 Tab 时透传给目标组件的参数。 */
@@ -61,6 +62,7 @@ const TAB_TITLES: Record<TabType, string> = {
   'card-management': '闪卡',
   'card-browser': '闪卡浏览',
   'card-review': '复习',
+  'question-bank': '题库',
   preview: '预览',
 };
 
@@ -70,6 +72,7 @@ const SINGLETON_TAB_IDS: Partial<Record<TabType, string>> = {
   library: 'library',
   'card-management': 'card-management',
   'card-browser': 'card-browser',
+  'question-bank': 'question-bank',
 };
 
 /** 生成新 Tab 的唯一 ID。 */

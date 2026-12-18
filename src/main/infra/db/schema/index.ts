@@ -40,6 +40,16 @@ import {
   resourceChunkSQL,
   resourceChunkResourceIdxUniqueSQL,
 } from './resource-chunk';
+import {
+  questionSetTable,
+  questionSetSQL,
+  questionTable,
+  questionSQL,
+  questionSetIdIndexSQL,
+  questionTagTable,
+  questionTagSQL,
+  questionTagNameIndexSQL,
+} from './question-bank';
 
 export {
   cardGroupTable,
@@ -53,6 +63,9 @@ export {
   taskTable,
   resourceOcrPageTable,
   resourceChunkTable,
+  questionSetTable,
+  questionTable,
+  questionTagTable,
 };
 export type { ResourceRow, InsertResourceRow } from './resource';
 export type { AttachmentRow, InsertAttachmentRow } from './attachment';
@@ -64,6 +77,14 @@ export type { EmbedIndexRow, InsertEmbedIndexRow } from './embed-index';
 export type { TaskRow, InsertTaskRow } from './task';
 export type { ResourceOcrPageRow, InsertResourceOcrPageRow } from './resource-ocr-page';
 export type { ResourceChunkRow, InsertResourceChunkRow } from './resource-chunk';
+export type {
+  QuestionSetRow,
+  InsertQuestionSetRow,
+  QuestionRow,
+  InsertQuestionRow,
+  QuestionTagRow,
+  InsertQuestionTagRow,
+} from './question-bank';
 
 export const tableSQLs = [
   attachmentSQL,
@@ -91,4 +112,9 @@ export const tableSQLs = [
   resourceOcrPageSQL,
   resourceChunkSQL,
   resourceChunkResourceIdxUniqueSQL,
+  questionSetSQL,
+  questionSQL,
+  questionSetIdIndexSQL,
+  questionTagSQL,
+  questionTagNameIndexSQL,
 ];

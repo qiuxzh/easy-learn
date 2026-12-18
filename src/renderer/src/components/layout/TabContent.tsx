@@ -2,6 +2,7 @@ import { memo, type ComponentType, type ReactElement } from 'react';
 import { ChatPage } from '@/pages/ChatPage';
 import { LibraryPage } from '@/pages/Library';
 import { Flashcard } from '@/pages/Flashcard';
+import { QuestionBank } from '@/pages/QuestionBank';
 import { Home } from '@/pages/Home';
 import { PreviewPage } from '@/pages/PreviewPage';
 import { CardBrowser } from '@/components/CardBrowser';
@@ -24,6 +25,7 @@ const TAB_COMPONENTS: Record<TabType, ComponentType<TabContentProps>> = {
   'card-management': Flashcard as ComponentType<TabContentProps>,
   'card-browser': CardBrowser as ComponentType<TabContentProps>,
   'card-review': CardReview as ComponentType<TabContentProps>,
+  'question-bank': QuestionBank as ComponentType<TabContentProps>,
   preview: PreviewPage as ComponentType<TabContentProps>,
 };
 
