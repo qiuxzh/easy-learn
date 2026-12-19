@@ -1,4 +1,4 @@
-﻿import { shell, BrowserWindow } from 'electron';
+import { app, shell, BrowserWindow } from 'electron';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { is } from '@electron-toolkit/utils';
@@ -11,10 +11,20 @@ const __dirname = dirname(__filename);
 // 主窗口单例
 let mainWindow: BrowserWindow | null = null;
 
+/** 开发时从项目 assets 读取图标，打包后读取 extraResources 复制出的图标。 */
+function getAppIconPath(ext: 'ico' | 'png'): string {
+  const iconDir = app.isPackaged ? process.resourcesPath : join(__dirname, '../../assets');
+  return join(iconDir, `icon.${ext}`);
+}
+
 /**
  * 创建主窗口
  */
 export function createWindow(): BrowserWindow {
+  if (process.platform === 'darwin') {
+    app.dock.setIcon(getAppIconPath('png'));
+  }
+
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -23,6 +33,7 @@ export function createWindow(): BrowserWindow {
     show: false,
     frame: false,
     autoHideMenuBar: true,
+    icon: getAppIconPath(process.platform === 'win32' ? 'ico' : 'png'),
     webPreferences: {
       preload: join(__dirname, '../preload/index.mjs'),
       sandbox: false,
