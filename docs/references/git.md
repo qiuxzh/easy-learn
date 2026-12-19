@@ -12,6 +12,7 @@
 
 ## Worktree
 
-- 创建：`git worktree add .agents/worktrees/<名称> -b <分支>`；临时验证可用 `git worktree add --detach .agents/worktrees/<名称> HEAD`。
+- 创建：`git worktree add ../easy-learn-worktrees/<名称> -b <分支>`；临时验证可用 `git worktree add --detach ../easy-learn-worktrees/<名称> HEAD`。
+  - 分支名称建议使用YYYY-MM-DD开头
 - 每个 worktree 单独执行 `pnpm install`，不要复制主仓库的 `node_modules`、Electron 或 `better_sqlite3.node`。`postinstall` 调用 `install-electron` 下载 Electron 二进制（Electron 42+ 不再自动下载）；`better-sqlite3` 13 起使用 N-API 预编译二进制，不再需要 Electron ABI 重建或 C++ 编译环境。
 - 启动 Electron 前清掉 `ELECTRON_RUN_AS_NODE`，否则会以 Node 模式运行；多个实例使用不同调试端口。
