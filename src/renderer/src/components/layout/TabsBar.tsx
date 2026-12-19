@@ -131,17 +131,12 @@ export function TabsBar() {
 
   return (
     <div
-      className="relative flex flex-1 items-center min-w-0 pl-4"
+      className="flex h-full min-w-0 flex-1 items-center pl-4"
       style={{ WebkitAppRegion: 'drag' } as CSSProperties}
     >
-      {/* 底边线只覆盖标签条，让白色激活 Tab 与下方内容连成一体 */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute right-0 bottom-0 left-4 h-px bg-stroke-3"
-      />
       <div
         ref={stripRef}
-        className="tab-strip flex h-10 min-w-0 flex-1 items-end overflow-x-auto overflow-y-hidden px-2"
+        className="tab-strip flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden px-2 pt-1"
       >
         {/*拖动功能*/}
         <DndContext
@@ -165,8 +160,8 @@ export function TabsBar() {
                     <span
                       aria-hidden="true"
                       className={cn(
-                        'w-px shrink-0 self-end mb-2.5',
-                        groupChanged ? 'mx-2 h-4 bg-stroke-3' : 'h-3 bg-stroke-2'
+                        'h-3 w-px shrink-0 self-center bg-stroke-3',
+                        groupChanged && 'mx-1 h-4'
                       )}
                     />
                   )}
@@ -232,41 +227,48 @@ function SortableTabItem({
       style={style}
       data-tab-id={tab.id}
       className={cn(
-        'group relative max-w-[184px] cursor-pointer',
-        tab.pinned ? 'min-w-[72px]' : 'min-w-[96px]',
+        'group relative shrink-0 cursor-pointer',
         active && 'z-10',
         isDragging && 'z-30 opacity-60'
       )}
     >
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <div className="relative">
+          <div
+            className={cn(
+              'flex h-8 items-center rounded-sm pl-2.5 text-body transition-colors select-none',
+              active
+                ? 'bg-background text-foreground shadow-card'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
             <button
               ref={setActivatorNodeRef}
               type="button"
               title={tab.pinned ? `${tab.title}（已固定）` : tab.title}
-              className={cn(
-                'relative flex h-8 w-full cursor-pointer items-center gap-1.5 pl-2.5 text-body transition-colors select-none',
-                tab.pinned ? 'pr-2.5' : 'pr-7',
-                active
-                  ? 'rounded-t-sm bg-background text-foreground'
-                  : 'rounded-sm text-muted-foreground hover:bg-hover-fill hover:text-foreground'
-              )}
+              className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
               onClick={onActivate}
               {...attributes}
               {...listeners}
             >
               <TabIcon className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate text-left">{tab.title}</span>
+              <span className="max-w-[120px] min-w-0 truncate">{tab.title}</span>
             </button>
-            {!tab.pinned && (
+            {tab.pinned ? (
+              <span
+                className="ml-1 mr-1 flex size-5 shrink-0 items-center justify-center opacity-50"
+                aria-hidden="true"
+              >
+                <Pin className="size-3" />
+              </span>
+            ) : (
               <button
                 type="button"
                 className={cn(
-                  'absolute top-1/2 right-0.5 flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xs transition-opacity hover:bg-hover-fill-strong hover:opacity-100 focus-visible:opacity-100',
+                  'ml-1 mr-1 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-xs transition-opacity hover:bg-hover-fill-strong hover:opacity-100 focus-visible:opacity-100',
                   active
-                    ? 'opacity-60'
-                    : 'opacity-0 group-focus-within:opacity-60 group-hover:opacity-60'
+                    ? 'visible opacity-60'
+                    : 'invisible opacity-0 group-hover:visible group-hover:opacity-60 group-focus-within:visible group-focus-within:opacity-60'
                 )}
                 onClick={onClose}
                 title="关闭标签页"
