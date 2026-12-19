@@ -22,7 +22,7 @@ function getAppIconPath(ext: 'ico' | 'png'): string {
  */
 export function createWindow(): BrowserWindow {
   if (process.platform === 'darwin') {
-    app.dock.setIcon(getAppIconPath('png'));
+    app.dock?.setIcon(getAppIconPath('png'));
   }
 
   mainWindow = new BrowserWindow({

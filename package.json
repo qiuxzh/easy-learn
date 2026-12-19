@@ -18,8 +18,7 @@
     "debug": "electron-vite dev -- --inspect=5858 --remote-debugging-port=9222",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "rebuild": "electron-rebuild -f -w better-sqlite3",
-    "postinstall": "electron-rebuild -f -w better-sqlite3",
+    "postinstall": "install-electron",
     "prepare": "husky",
     "lint": "tsc --noEmit && eslint src --ext .ts,.tsx && pnpm spec",
     "spec": "tsx scripts/spec/index.ts",
@@ -32,12 +31,6 @@
       "prettier --write"
     ],
     "*.{json,css,scss,html,md,yml,yaml}": "prettier --write"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "better-sqlite3",
-      "electron"
-    ]
   },
   "dependencies": {
     "@ai-sdk/deepseek": "^3.0.0",
@@ -76,7 +69,7 @@
     "@types/mime-types": "^3.0.1",
     "@xmldom/xmldom": "^0.9.10",
     "ai": "^7.0.3",
-    "better-sqlite3": "^11.7.2",
+    "better-sqlite3": "^13.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.2",
@@ -113,19 +106,18 @@
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",
     "@electron-toolkit/preload": "^3.0.0",
-    "@electron-toolkit/utils": "^3.0.0",
-    "@electron/rebuild": "^4.0.4",
+    "@electron-toolkit/utils": "^4.0.0",
     "@eslint/js": "^9.39.4",
     "@types/better-sqlite3": "^7.6.0",
-    "@types/node": "^20.0.0",
+    "@types/node": "^24.9.0",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@typescript-eslint/eslint-plugin": "^8.61.0",
     "@typescript-eslint/parser": "^8.61.0",
     "@vitejs/plugin-react": "^4.3.0",
     "@vitest/ui": "^2.1.9",
-    "electron": "^30.0.0",
-    "electron-builder": "^24.13.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-devtools-installer": "^4.0.0",
     "electron-vite": "^2.3.0",
     "eslint": "^9.39.4",
@@ -149,6 +141,7 @@
   "build": {
     "appId": "com.easylearn.app",
     "productName": "EasyLearn",
+    "npmRebuild": false,
     "directories": {
       "buildResources": "assets"
     },

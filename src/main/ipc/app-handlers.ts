@@ -2,6 +2,7 @@ import { dialog, ipcMain } from 'electron';
 import { IpcChannel } from '@shared/ipc-channels';
 import type { FileOpenRequest } from '@shared/types/file';
 import { getMainWindow } from '@main/window';
+import { getDialogDefaultPath, rememberDialogDirectory } from './dialog-default-path';
 import { registerHandler } from './register-handler';
 
 /**
@@ -46,6 +47,7 @@ export function registerAppHandlers(): void {
 
   registerHandler<FileOpenRequest | undefined>(IpcChannel.File_OpenDialog, async request => {
     const result = await dialog.showOpenDialog({
+      defaultPath: getDialogDefaultPath('file'),
       properties: ['openFile'],
       filters: request?.filters ?? DEFAULT_FILTERS,
     });
@@ -53,6 +55,7 @@ export function registerAppHandlers(): void {
       return { success: false };
     }
     const filePath = result.filePaths[0];
+    rememberDialogDirectory('file', filePath);
     const fileName = filePath.split(/[/\\]/).pop() ?? filePath;
     return { success: true, filePath, fileName };
   });

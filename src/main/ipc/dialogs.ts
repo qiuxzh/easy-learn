@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { dialog } from 'electron';
 import mime from 'mime-types';
 import { IMAGE_EXTENSIONS } from '@shared/utils/file-util';
+import { getDialogDefaultPath, rememberDialogDirectory } from './dialog-default-path';
 
 /**
  * 弹文件框选多个资料文件。
@@ -11,6 +12,7 @@ import { IMAGE_EXTENSIONS } from '@shared/utils/file-util';
 export async function pickLibraryFiles(): Promise<string[] | null> {
   const result = await dialog.showOpenDialog({
     title: '导入资料',
+    defaultPath: getDialogDefaultPath('library'),
     properties: ['openFile', 'multiSelections'],
     filters: [
       { name: '资料', extensions: ['pdf', 'epub', 'md', 'txt'] },
@@ -22,6 +24,7 @@ export async function pickLibraryFiles(): Promise<string[] | null> {
     ],
   });
   if (result.canceled || result.filePaths.length === 0) return null;
+  rememberDialogDirectory('library', result.filePaths[0]);
   return result.filePaths;
 }
 
@@ -33,6 +36,7 @@ export async function pickLibraryFiles(): Promise<string[] | null> {
 export async function pickImages(): Promise<{ bytes: Uint8Array; mimeType: string }[] | null> {
   const result = await dialog.showOpenDialog({
     title: '选择图片',
+    defaultPath: getDialogDefaultPath('image'),
     properties: ['openFile', 'multiSelections'],
     filters: [
       { name: '图片', extensions: IMAGE_EXTENSIONS },
@@ -40,6 +44,7 @@ export async function pickImages(): Promise<{ bytes: Uint8Array; mimeType: strin
     ],
   });
   if (result.canceled || result.filePaths.length === 0) return null;
+  rememberDialogDirectory('image', result.filePaths[0]);
 
   return result.filePaths.map(filePath => ({
     bytes: fs.readFileSync(filePath),
