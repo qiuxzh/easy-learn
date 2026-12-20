@@ -1,10 +1,18 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, RotateCcw } from 'lucide-react';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { usePanelWidth } from '@/hooks/use-panel-width';
 import { cn } from '@/lib/utils';
 import type { EpubTocItem, ResourceDetailDTO } from '@shared/types/library';
 import { EpubOutline } from '@/components/preview/viewers/epub/EpubOutline';
+import { EpubProgressBar } from '@/components/preview/viewers/epub/EpubProgressBar';
+import {
+  getEpubBookPercentage,
+  getEpubBookProgress,
+  getEpubPageIndex,
+  getEpubScrollProgress,
+  resolveEpubSeekTarget,
+} from '@/components/preview/viewers/epub/epub-progress';
 import {
   getEpubPageWidth,
   getEpubThemeValues,
@@ -41,8 +49,11 @@ export const EpubViewer = memo(function EpubViewer({
   const objectUrlsRef = useRef<string[]>([]);
   const pendingFragmentRef = useRef<string | null>(null);
   const pendingScrollRef = useRef<number | null>(0);
+  /** 跨章定位时暂存目标章节内比例，章节文档加载完再消费。 */
+  const pendingSeekRef = useRef<number | null>(null);
   const renderTokenRef = useRef(0);
   const lastRenderedChapterRef = useRef(-1);
+  const scrollProgressFrameRef = useRef(0);
 
   const [epub, setEpub] = useState<EpubDocumentModel | null>(null);
   const [chapterIndex, setChapterIndex] = useState(0);
@@ -53,6 +64,7 @@ export const EpubViewer = memo(function EpubViewer({
   const [loading, setLoading] = useState(Boolean(url));
   const [pageInfo, setPageInfo] = useState<{ current: number; total: number } | null>(null);
   const [pageIndex, setPageIndex] = useState(0);
+  const [scrollProgress, setScrollProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [tocOpen, setTocOpen] = useState(false);
@@ -67,6 +79,11 @@ export const EpubViewer = memo(function EpubViewer({
     max: 360,
     edge: 'start',
   });
+
+  const chapterWeights = useMemo(
+    () => epub?.chapters.map(chapter => chapter.charCount) ?? [],
+    [epub]
+  );
 
   useEffect(() => {
     storeEpubTypography(typography);
@@ -108,6 +125,7 @@ export const EpubViewer = memo(function EpubViewer({
     lastRenderedChapterRef.current = -1;
     pendingFragmentRef.current = null;
     pendingScrollRef.current = 0;
+    pendingSeekRef.current = null;
 
     const staleUrls = objectUrlsRef.current;
     objectUrlsRef.current = [];
@@ -146,7 +164,12 @@ export const EpubViewer = memo(function EpubViewer({
     setFrameReady(false);
     setPageInfo(null);
     setPageIndex(0);
+    setScrollProgress(pendingSeekRef.current ?? 0);
     setError(null);
+    if (scrollProgressFrameRef.current) {
+      window.cancelAnimationFrame(scrollProgressFrameRef.current);
+      scrollProgressFrameRef.current = 0;
+    }
 
     if (lastRenderedChapterRef.current === chapterIndex && frameRef.current?.contentWindow) {
       pendingScrollRef.current = frameRef.current.contentWindow.scrollY;
@@ -202,7 +225,13 @@ export const EpubViewer = memo(function EpubViewer({
       })
       .finally(() => window.clearTimeout(timeout));
 
-    return () => window.clearTimeout(timeout);
+    return () => {
+      window.clearTimeout(timeout);
+      if (scrollProgressFrameRef.current) {
+        window.cancelAnimationFrame(scrollProgressFrameRef.current);
+        scrollProgressFrameRef.current = 0;
+      }
+    };
   }, [epub, chapterIndex, typography, isDark, mode]);
 
   useEffect(() => {
@@ -213,13 +242,15 @@ export const EpubViewer = memo(function EpubViewer({
   }, []);
 
   const chapter = epub?.chapters[chapterIndex] ?? null;
-  const percentage = epub?.chapters.length
-    ? Math.round(((chapterIndex + 1) / epub.chapters.length) * 100)
-    : 0;
+  const chapterFraction =
+    mode === 'page' && pageInfo ? pageInfo.current / pageInfo.total : scrollProgress;
+  const bookProgress = getEpubBookProgress(chapterIndex, chapterWeights, chapterFraction);
+  const percentage = getEpubBookPercentage(chapterIndex, chapterWeights, chapterFraction);
 
   const jumpToChapter = useCallback(
     (index: number, fragment?: string) => {
       if (!epub) return;
+      pendingSeekRef.current = null;
       const bounded = Math.min(epub.chapters.length - 1, Math.max(0, index));
       const sameChapter = bounded === chapterIndex;
       pendingFragmentRef.current = fragment ?? null;
@@ -250,25 +281,86 @@ export const EpubViewer = memo(function EpubViewer({
     setPageInfo(previous => (previous ? { ...previous, current: bounded + 1 } : previous));
   }, []);
 
-  const readPageMetrics = useCallback(() => {
-    if (mode !== 'page') {
-      setPageInfo(null);
-      return null;
-    }
+  const readPageMetrics = useCallback(
+    (index = pageIndex) => {
+      if (mode !== 'page') {
+        setPageInfo(null);
+        return null;
+      }
 
+      const doc = frameRef.current?.contentDocument;
+      const track = doc?.getElementById('epub-page-track');
+      const sentinel = doc?.getElementById('epub-page-sentinel');
+      if (!track || !sentinel) return null;
+
+      const width = Number(track.dataset.pageWidth ?? 0);
+      const gap = Number(track.dataset.pageGap ?? 0);
+      if (!width) return null;
+
+      const total = Math.max(1, Math.ceil((sentinel.offsetLeft + 1) / (width + gap)));
+      setPageInfo({ current: Math.min(total, index + 1), total });
+      return { total };
+    },
+    [mode, pageIndex]
+  );
+
+  /** 滚动进度按帧合并，避免滚动过程中每个 scroll 事件都重渲整棵阅读器。 */
+  const reportScrollProgress = useCallback(() => {
+    const frameWindow = frameRef.current?.contentWindow;
     const doc = frameRef.current?.contentDocument;
-    const track = doc?.getElementById('epub-page-track');
-    const sentinel = doc?.getElementById('epub-page-sentinel');
-    if (!track || !sentinel) return null;
+    if (!frameWindow || !doc) return;
+    const next = getEpubScrollProgress(
+      frameWindow.scrollY,
+      doc.documentElement.scrollHeight,
+      frameWindow.innerHeight
+    );
+    setScrollProgress(previous => (Math.abs(previous - next) < 0.0005 ? previous : next));
+  }, []);
 
-    const width = Number(track.dataset.pageWidth ?? 0);
-    const gap = Number(track.dataset.pageGap ?? 0);
-    if (!width) return null;
+  const seekToProgress = useCallback(
+    (progress: number) => {
+      if (!epub) return;
+      const target = resolveEpubSeekTarget(progress, chapterWeights);
+      if (!target) return;
+      pendingFragmentRef.current = null;
 
-    const total = Math.max(1, Math.ceil((sentinel.offsetLeft + 1) / (width + gap)));
-    setPageInfo({ current: Math.min(total, pageIndex + 1), total });
-    return { total };
-  }, [mode, pageIndex]);
+      if (target.chapterIndex !== chapterIndex) {
+        pendingSeekRef.current = target.chapterFraction;
+        pendingScrollRef.current = 0;
+        setChapterIndex(target.chapterIndex);
+        return;
+      }
+      pendingSeekRef.current = null;
+
+      if (mode === 'page') {
+        const metrics = readPageMetrics();
+        if (!metrics) return;
+        const targetPage = getEpubPageIndex(target.chapterFraction, metrics.total);
+        applyPage(targetPage);
+        readPageMetrics(targetPage);
+        return;
+      }
+
+      const frameWindow = frameRef.current?.contentWindow;
+      const doc = frameRef.current?.contentDocument;
+      if (!frameWindow || !doc) return;
+      const maxScroll = Math.max(0, doc.documentElement.scrollHeight - frameWindow.innerHeight);
+      frameWindow.scrollTo(0, maxScroll * target.chapterFraction);
+      reportScrollProgress();
+    },
+    [applyPage, chapterIndex, chapterWeights, epub, mode, readPageMetrics, reportScrollProgress]
+  );
+
+  const formatProgressLabel = useCallback(
+    (progress: number) => {
+      if (!epub) return '';
+      const target = resolveEpubSeekTarget(progress, chapterWeights);
+      if (!target) return '';
+      const percent = Math.round(Math.min(1, Math.max(0, progress)) * 100);
+      return `${target.chapterIndex + 1} / ${chapterWeights.length} · ${percent}%`;
+    },
+    [chapterWeights, epub]
+  );
 
   const turn = useCallback(
     (direction: 'prev' | 'next') => {
@@ -301,6 +393,7 @@ export const EpubViewer = memo(function EpubViewer({
       // display:none 的 Tab 里根节点没有布局盒，此时不响应，避免两个预览 Tab 互相翻章。
       if (!rootRef.current?.getClientRects().length) return;
       const target = event.target as HTMLElement | null;
+      if (target?.closest('[role="slider"]')) return;
       if (
         target &&
         (target.tagName === 'INPUT' ||
@@ -333,15 +426,33 @@ export const EpubViewer = memo(function EpubViewer({
 
     if (mode === 'page') {
       applyPage(0);
-      window.requestAnimationFrame(() => readPageMetrics());
-    } else if (pendingFragmentRef.current) {
-      doc.getElementById(pendingFragmentRef.current)?.scrollIntoView({ block: 'start' });
-      pendingFragmentRef.current = null;
-    } else if (pendingScrollRef.current !== null) {
-      frameWindow.scrollTo(0, pendingScrollRef.current);
-      pendingScrollRef.current = null;
+      window.requestAnimationFrame(() => {
+        const metrics = readPageMetrics(0);
+        const seek = pendingSeekRef.current;
+        if (seek === null) return;
+        pendingSeekRef.current = null;
+        if (!metrics) return;
+        const targetPage = getEpubPageIndex(seek, metrics.total);
+        applyPage(targetPage);
+        readPageMetrics(targetPage);
+      });
     } else {
-      frameWindow.scrollTo(0, 0);
+      const seek = pendingSeekRef.current;
+      pendingSeekRef.current = null;
+      if (seek !== null) {
+        const maxScroll = Math.max(0, doc.documentElement.scrollHeight - frameWindow.innerHeight);
+        frameWindow.scrollTo(0, maxScroll * seek);
+        pendingFragmentRef.current = null;
+      } else if (pendingFragmentRef.current) {
+        doc.getElementById(pendingFragmentRef.current)?.scrollIntoView({ block: 'start' });
+        pendingFragmentRef.current = null;
+      } else if (pendingScrollRef.current !== null) {
+        frameWindow.scrollTo(0, pendingScrollRef.current);
+        pendingScrollRef.current = null;
+      } else {
+        frameWindow.scrollTo(0, 0);
+      }
+      reportScrollProgress();
     }
 
     const onFrameKeyDown = (event: KeyboardEvent): void => {
@@ -351,7 +462,15 @@ export const EpubViewer = memo(function EpubViewer({
     frameWindow.addEventListener('keydown', onFrameKeyDown);
 
     const onFrameScroll = (): void => {
-      readPageMetrics();
+      if (mode === 'page') {
+        readPageMetrics();
+        return;
+      }
+      if (scrollProgressFrameRef.current) return;
+      scrollProgressFrameRef.current = window.requestAnimationFrame(() => {
+        scrollProgressFrameRef.current = 0;
+        reportScrollProgress();
+      });
     };
     frameWindow.addEventListener('scroll', onFrameScroll, { passive: true });
 
@@ -365,7 +484,16 @@ export const EpubViewer = memo(function EpubViewer({
       jumpToChapter(target.chapterIndex, target.fragment);
     };
     doc.addEventListener('click', onFrameClick);
-  }, [applyPage, epub, chapterIndex, jumpToChapter, mode, readPageMetrics, turn]);
+  }, [
+    applyPage,
+    epub,
+    chapterIndex,
+    jumpToChapter,
+    mode,
+    readPageMetrics,
+    reportScrollProgress,
+    turn,
+  ]);
 
   const jumpTo = useCallback(
     (item: EpubTocItem, sectionIndex: number | null) => {
@@ -467,6 +595,16 @@ export const EpubViewer = memo(function EpubViewer({
           </div>
         </div>
       </div>
+
+      {epub && (
+        <EpubProgressBar
+          progress={bookProgress}
+          formatLabel={formatProgressLabel}
+          onStep={turn}
+          onSeek={seekToProgress}
+          disabled={loading || chapterLoading || !frameReady}
+        />
+      )}
     </div>
   );
 });

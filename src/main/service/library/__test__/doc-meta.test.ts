@@ -25,6 +25,7 @@ const EPUB_META: EpubDocMeta = {
       href: 'OEBPS/Text/ch1.xhtml',
       title: '第一章',
       sizeBytes: 100,
+      charCount: 1200,
       linear: true,
     },
   ],
@@ -61,7 +62,15 @@ describe('parseDocMeta EPUB', () => {
     const meta = parseDocMeta(
       JSON.stringify({
         ...EPUB_META,
-        sections: [{ index: 0, href: 'OEBPS/Text/ch1.xhtml', title: '第一章', linear: true }],
+        sections: [
+          {
+            index: 0,
+            href: 'OEBPS/Text/ch1.xhtml',
+            title: '第一章',
+            sizeBytes: 100,
+            linear: true,
+          },
+        ],
       })
     );
 

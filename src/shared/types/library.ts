@@ -195,7 +195,7 @@ export const DOC_META_SCHEMA_VERSION = 1;
 export const PDF_TOC_PARSER_VERSION = 1;
 
 /** EPUB 结构解析器版本；解析算法升级后旧的目录与 section 缓存失效重算。 */
-export const EPUB_STRUCTURE_PARSER_VERSION = 1;
+export const EPUB_STRUCTURE_PARSER_VERSION = 2;
 
 /** PDF 目录里的单个条目。 */
 export interface PdfTocItem {
@@ -258,6 +258,8 @@ export interface EpubSectionMeta {
   title: string;
   /** 未压缩字节数；未知为 null。 */
   sizeBytes: number | null;
+  /** 正文纯文本字数（不含空白），用于按章节字数加权阅读进度。 */
+  charCount: number;
   /** false 表示出版方标记 linear="no"，不在正常阅读顺序。 */
   linear: boolean;
 }

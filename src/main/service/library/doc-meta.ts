@@ -87,6 +87,13 @@ function parseEpubSections(value: unknown): EpubSectionMeta[] | null {
     if (typeof candidate.href !== 'string') return null;
     if (typeof candidate.title !== 'string') return null;
     if (candidate.sizeBytes !== null && typeof candidate.sizeBytes !== 'number') return null;
+    if (
+      typeof candidate.charCount !== 'number' ||
+      !Number.isInteger(candidate.charCount) ||
+      candidate.charCount < 0
+    ) {
+      return null;
+    }
     if (typeof candidate.linear !== 'boolean') return null;
 
     sections.push({
@@ -94,6 +101,7 @@ function parseEpubSections(value: unknown): EpubSectionMeta[] | null {
       href: candidate.href,
       title: candidate.title,
       sizeBytes: candidate.sizeBytes ?? null,
+      charCount: candidate.charCount,
       linear: candidate.linear,
     });
   }

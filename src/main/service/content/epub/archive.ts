@@ -69,6 +69,7 @@ export class EpubArchive {
         href: item.href,
         title: readSectionTitle(html, item.href, publicationTitle, index),
         sizeBytes: readZipSize(zip, item.href),
+        charCount: countSectionChars(html),
         linear: item.linear,
       });
     }
@@ -338,6 +339,14 @@ async function readSectionText(zip: JSZip, href: string): Promise<string> {
   const doc = parseHtml(html);
   if (!doc) return cleanText(stripTags(html));
   return cleanText(collectPlainText(doc.documentElement as unknown as Node));
+}
+
+/** 正文纯文本字数：去标签、去空白后按码点计数，标点计入字数。 */
+function countSectionChars(html: string | null): number {
+  if (!html) return 0;
+  const doc = parseHtml(html);
+  const text = doc ? collectPlainText(doc.documentElement as unknown as Node) : stripTags(html);
+  return Array.from(cleanText(text).replace(/\s+/gu, '')).length;
 }
 
 /** 取一节标题：第一个标题、title、文件名、第 N 节依次回退。 */

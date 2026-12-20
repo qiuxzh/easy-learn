@@ -15,6 +15,8 @@ export interface EpubChapterModel {
   id: string;
   path: string;
   title: string;
+  /** 正文字数，用于按章节字数加权阅读进度。 */
+  charCount: number;
 }
 
 /** 渲染器只负责章节内容与资源；目录和 spine 顺序全部来自后端 docMeta。 */
@@ -135,6 +137,7 @@ export async function loadEpubDocument(
       id: String(section.index),
       path: section.href,
       title: section.title,
+      charCount: section.charCount,
     })),
     zip,
   };
