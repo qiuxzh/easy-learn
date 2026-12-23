@@ -1,4 +1,4 @@
-import { Eye, Star, Trash2 } from 'lucide-react';
+import { Eye, Pencil, Star, Trash2 } from 'lucide-react';
 import type { QuestionDto } from '@shared/api/question-bank-api';
 import { IconButton } from '@/components/ui/icon-button';
 import { cn } from '@/lib/utils';
@@ -13,9 +13,11 @@ interface QuestionActionsProps {
   onDelete: (question: QuestionDto) => void;
   /** 传入时显示查看键；详情页本身无需重复显示。 */
   onView?: (questionId: string) => void;
+  /** 传入时显示编辑键。 */
+  onEdit?: (question: QuestionDto) => void;
 }
 
-/** 题目卡片操作：星标切换、查看、删除；每个图标都有可访问名和悬浮提示。 */
+/** 题目卡片操作：星标切换、查看、编辑、删除；每个图标都有可访问名和悬浮提示。 */
 export function QuestionActions({
   question,
   starPending = false,
@@ -23,6 +25,7 @@ export function QuestionActions({
   onToggleStar,
   onDelete,
   onView,
+  onEdit,
 }: QuestionActionsProps) {
   return (
     <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="题目操作">
@@ -37,6 +40,11 @@ export function QuestionActions({
       {onView && (
         <IconButton label="查看题目" onClick={() => onView(question.id)}>
           <Eye />
+        </IconButton>
+      )}
+      {onEdit && (
+        <IconButton label="编辑题目" onClick={() => onEdit(question)}>
+          <Pencil />
         </IconButton>
       )}
       <IconButton

@@ -28,6 +28,7 @@ interface QuestionGridProps {
   onClearFilters: () => void;
   onOpenQuestion: (questionId: string) => void;
   onToggleStar: (question: QuestionDto) => void;
+  onEditQuestion: (question: QuestionDto) => void;
   onDeleteQuestion: (question: QuestionDto) => void;
   onCreateQuestion: () => void;
   onRetry: () => void;
@@ -71,6 +72,7 @@ export function QuestionGrid({
   onClearFilters,
   onOpenQuestion,
   onToggleStar,
+  onEditQuestion,
   onDeleteQuestion,
   onCreateQuestion,
   onRetry,
@@ -151,12 +153,17 @@ export function QuestionGrid({
                 <span>
                   {activeFilters ? (
                     <>
-                      筛出 <strong className="font-medium text-foreground">{filteredQuestions.length}</strong>{' '}
+                      筛出{' '}
+                      <strong className="font-medium text-foreground">
+                        {filteredQuestions.length}
+                      </strong>{' '}
                       题 · 共 {allQuestions.length} 题
                     </>
                   ) : (
                     <>
-                      共 <strong className="font-medium text-foreground">{allQuestions.length}</strong> 题
+                      共{' '}
+                      <strong className="font-medium text-foreground">{allQuestions.length}</strong>{' '}
+                      题
                     </>
                   )}
                 </span>
@@ -182,6 +189,7 @@ export function QuestionGrid({
                             onToggleStar={onToggleStar}
                             onDelete={onDeleteQuestion}
                             onView={onOpenQuestion}
+                            onEdit={onEditQuestion}
                           />
                         </span>
                       </div>

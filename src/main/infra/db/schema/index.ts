@@ -53,6 +53,9 @@ import {
   questionTagTable,
   questionTagSQL,
   questionTagNameIndexSQL,
+  questionRelationTable,
+  questionRelationSQL,
+  questionRelationQuestionBIndexSQL,
 } from './question-bank';
 
 export {
@@ -71,6 +74,7 @@ export {
   questionSetTable,
   questionTable,
   questionTagTable,
+  questionRelationTable,
 };
 export type { ResourceRow, InsertResourceRow } from './resource';
 export type { AttachmentRow, InsertAttachmentRow } from './attachment';
@@ -93,6 +97,8 @@ export type {
   InsertQuestionRow,
   QuestionTagRow,
   InsertQuestionTagRow,
+  QuestionRelationRow,
+  InsertQuestionRelationRow,
 } from './question-bank';
 
 export const tableSQLs = [
@@ -127,4 +133,6 @@ export const tableSQLs = [
   questionSetIdIndexSQL,
   questionTagSQL,
   questionTagNameIndexSQL,
+  questionRelationSQL,
+  questionRelationQuestionBIndexSQL,
 ];

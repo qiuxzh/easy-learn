@@ -1,132 +1,51 @@
 import { DomainError } from '@main/domain-error';
 import type {
-  ChoiceQuestionPayload,
-  FillBlankQuestionPayload,
   QuestionCreateInput,
-  QuestionDifficulty,
   QuestionEntity,
+  QuestionRelationSaveInput,
   QuestionSetCreateInput,
   QuestionSetEntity,
   QuestionSetSummary,
-  QuestionSource,
+  QuestionSimilaritySummary,
+  QuestionSetUpdateInput,
   QuestionTagCount,
-  ShortAnswerQuestionPayload,
-  TrueFalseQuestionPayload,
+  QuestionUpdateInput,
 } from '@main/contracts/question-bank';
-import type { QuestionRepo, QuestionSetRepo } from '@main/contracts/question-bank-repo';
-
-const DIFFICULTIES: readonly QuestionDifficulty[] = [
-  'easy',
-  'fairly_easy',
-  'medium',
-  'fairly_hard',
-  'hard',
-];
+import type {
+  QuestionRelationRepo,
+  QuestionRepo,
+  QuestionSetRepo,
+} from '@main/contracts/question-bank-repo';
+import {
+  normalizeQuestionContent,
+  normalizeSimilarityReason,
+  normalizeSimilarityScore,
+} from './question-bank/utils/normalize';
+import { calculateTagSimilarity } from './question-bank/utils/question-bank-similarity';
 
 /** 创建题库服务所需的依赖。 */
 export interface QuestionBankServiceDeps {
   questionRepo: QuestionRepo;
   questionSetRepo: QuestionSetRepo;
+  questionRelationRepo: QuestionRelationRepo;
   now?: () => number;
 }
 
-function normalizeChoices(
-  type: 'single_choice' | 'multiple_choice',
-  payload: ChoiceQuestionPayload
-): ChoiceQuestionPayload {
-  if (!Array.isArray(payload.options)) throw new DomainError('选择题选项无效。');
-  if (payload.options.length < 2) throw new DomainError('选择题至少需要两个选项。');
-
-  const keys = new Set<string>();
-  const options = payload.options.map(option => {
-    const key = String(option.key ?? '').trim();
-    const text = String(option.text ?? '').trim();
-    if (!key) throw new DomainError('选项标识不能为空。');
-    if (!text) throw new DomainError(`选项 ${key} 的内容不能为空。`);
-    if (keys.has(key)) throw new DomainError(`选项标识「${key}」重复。`);
-    if (typeof option.correct !== 'boolean') throw new DomainError('选项正确答案标记无效。');
-    keys.add(key);
-    return { key, text, correct: option.correct };
-  });
-
-  const correctCount = options.filter(option => option.correct).length;
-  if (type === 'single_choice' && correctCount !== 1) {
-    throw new DomainError('单选题必须有且只有一个正确选项。');
-  }
-  if (type === 'multiple_choice' && correctCount === 0) {
-    throw new DomainError('多选题至少需要一个正确选项。');
-  }
-  return { options };
-}
-
-function normalizeTrueFalse(payload: TrueFalseQuestionPayload): TrueFalseQuestionPayload {
-  if (typeof payload.answerBool !== 'boolean') throw new DomainError('判断题答案无效。');
-  return { answerBool: payload.answerBool };
-}
-
-function normalizeFillBlank(payload: FillBlankQuestionPayload): FillBlankQuestionPayload {
-  if (!Array.isArray(payload.blanks) || payload.blanks.length === 0) {
-    throw new DomainError('填空题至少需要一个空位的答案。');
-  }
-  const blanks = payload.blanks.map((blank, index) => {
-    const value = String(blank ?? '').trim();
-    if (!value) throw new DomainError(`第 ${index + 1} 个空位的答案不能为空。`);
-    return value;
-  });
-  return { blanks };
-}
-
-function normalizeShortAnswer(payload: ShortAnswerQuestionPayload): ShortAnswerQuestionPayload {
-  const referenceAnswer = String(payload.referenceAnswer ?? '').trim();
-  if (!referenceAnswer) throw new DomainError('简答题参考答案不能为空。');
-  return { referenceAnswer };
-}
-
-function normalizeSources(sources: QuestionSource[]): QuestionSource[] {
-  if (!Array.isArray(sources)) throw new DomainError('来源资料格式无效。');
-  return sources.map(source => {
-    const resourceId = String(source.resourceId ?? '').trim();
-    if (!resourceId) throw new DomainError('来源资料缺少资源标识。');
-    const locator = typeof source.locator === 'string' ? source.locator.trim() : '';
-    return locator ? { resourceId, locator } : { resourceId };
-  });
-}
-
-function normalizeTags(tags: string[]): string[] {
-  if (!Array.isArray(tags)) throw new DomainError('标签格式无效。');
-  const names = new Set<string>();
-  for (const raw of tags) {
-    const segments = String(raw ?? '')
-      .split('::')
-      .map(segment => segment.trim().normalize('NFC'))
-      .filter(Boolean);
-    if (segments.length > 0) names.add(segments.join('::'));
-  }
-  return [...names].sort();
-}
-
-function validateBlankPlaceholders(stem: string, blanks: string[]): void {
-  const indexes = new Set<number>();
-  for (const match of stem.matchAll(/\{\{(\d+)\}\}/g)) indexes.add(Number(match[1]));
-  const validIndexes = [...indexes].every(index => index >= 1 && index <= blanks.length);
-  if (indexes.size !== blanks.length || !validIndexes) {
-    throw new DomainError('填空题题干中的空位数量与答案数量不一致。');
-  }
-}
-
 /**
- * 题库用例服务：题目集、题目创建、查询和标签引用查询。
+ * 题库用例服务：题目集和题目的创建、编辑、查询以及标签引用查询。
  *
  * 领域错误抛 `DomainError`，由 IPC 层转换成面向用户的失败结果；服务不依赖 Electron 或数据库实现。
  */
 export class QuestionBankService {
   private readonly questionRepo: QuestionRepo;
   private readonly questionSetRepo: QuestionSetRepo;
+  private readonly questionRelationRepo: QuestionRelationRepo;
   private readonly now: () => number;
 
   constructor(deps: QuestionBankServiceDeps) {
     this.questionRepo = deps.questionRepo;
     this.questionSetRepo = deps.questionSetRepo;
+    this.questionRelationRepo = deps.questionRelationRepo;
     this.now = deps.now ?? (() => Date.now());
   }
 
@@ -150,6 +69,45 @@ export class QuestionBankService {
       color: (input.color ?? '').trim() || 'blue',
       now,
     });
+  }
+
+  /**
+   * 修改题目集的名称和描述。
+   *
+   * @throws DomainError 题目集不存在或名称去除空白后为空
+   */
+  updateQuestionSet(input: QuestionSetUpdateInput): QuestionSetEntity {
+    const existing = this.questionSetRepo.findQuestionSetById(input.id);
+    if (!existing) throw new DomainError('题目集不存在。');
+    const name = input.name.trim();
+    if (!name) throw new DomainError('题目集名称不能为空。');
+    const description =
+      input.description === undefined ? existing.description : input.description.trim();
+    const updated = this.questionSetRepo.updateQuestionSet({
+      id: existing.id,
+      name,
+      description,
+      now: this.now(),
+    });
+    if (!updated) throw new DomainError('题目集不存在。');
+    return updated;
+  }
+
+  /**
+   * 删除空题目集；题目集非空时拒绝，避免连带丢失题目。
+   *
+   * @throws DomainError 题目集不存在，或题目集内仍有题目
+   */
+  deleteQuestionSet(id: string): void {
+    if (!this.questionSetRepo.findQuestionSetById(id)) {
+      throw new DomainError('题目集不存在。');
+    }
+    if (this.questionRepo.findQuestionsBySetId(id).length > 0) {
+      throw new DomainError('题目集内还有题目，请先清空题目。');
+    }
+    if (!this.questionSetRepo.deleteQuestionSet(id)) {
+      throw new DomainError('题目集不存在。');
+    }
   }
 
   /**
@@ -196,51 +154,106 @@ export class QuestionBankService {
     if (!this.questionSetRepo.findQuestionSetById(input.setId)) {
       throw new DomainError('题目集不存在。');
     }
-    const stem = input.stem.trim();
-    if (!stem) throw new DomainError('题干不能为空。');
-
-    const difficulty = input.difficulty ?? null;
-    if (difficulty !== null && !DIFFICULTIES.includes(difficulty)) {
-      throw new DomainError('题目难度无效。');
-    }
+    const content = normalizeQuestionContent(input);
     const now = this.now();
-    const common = {
+    return this.questionRepo.createQuestion({
+      ...content,
       setId: input.setId,
-      stem,
-      explanation: (input.explanation ?? '').trim(),
-      difficulty,
-      starred: input.starred === true,
-      tags: normalizeTags(input.tags ?? []),
-      sources: normalizeSources(input.sources ?? []),
       createdAt: now,
       updatedAt: now,
-    };
+    });
+  }
 
-    switch (input.type) {
-      case 'single_choice':
-      case 'multiple_choice':
-        return this.questionRepo.createQuestion({
-          ...common,
-          type: input.type,
-          payload: normalizeChoices(input.type, input.payload),
-        });
-      case 'true_false':
-        return this.questionRepo.createQuestion({
-          ...common,
-          type: input.type,
-          payload: normalizeTrueFalse(input.payload),
-        });
-      case 'fill_blank': {
-        const payload = normalizeFillBlank(input.payload);
-        validateBlankPlaceholders(stem, payload.blanks);
-        return this.questionRepo.createQuestion({ ...common, type: input.type, payload });
-      }
-      case 'short_answer':
-        return this.questionRepo.createQuestion({
-          ...common,
-          type: input.type,
-          payload: normalizeShortAnswer(input.payload),
-        });
+  /**
+   * 更新题目内容。
+   *
+   * @throws DomainError 题目不存在、试图更改所属题目集或题目数据不符合题型约束
+   */
+  updateQuestion(input: QuestionUpdateInput): QuestionEntity {
+    const existing = this.questionRepo.findQuestionById(input.id);
+    if (!existing) throw new DomainError('题目不存在。');
+    if (input.setId !== existing.setId) {
+      throw new DomainError('编辑题目时不能更改所属题目集。');
+    }
+    const content = normalizeQuestionContent(input);
+    const updated = this.questionRepo.updateQuestion({
+      ...content,
+      id: existing.id,
+      updatedAt: this.now(),
+    });
+    if (!updated) throw new DomainError('题目不存在。');
+    return updated;
+  }
+
+  /**
+   * 查询一道题的手动相似题和标签类似候选。
+   *
+   * @throws DomainError 题目不存在
+   */
+  getSimilarQuestions(questionId: string): QuestionSimilaritySummary {
+    const question = this.questionRepo.findQuestionById(questionId);
+    if (!question) throw new DomainError('题目不存在。');
+    const questions = this.questionRepo.findQuestionsBySetId(question.setId);
+    const order = new Map(questions.map((item, index) => [item.id, index]));
+    const manual = this.questionRelationRepo
+      .findRelationsByQuestionId(questionId)
+      .map(relation => ({
+        relation,
+        relatedQuestionId:
+          relation.questionIdA === questionId ? relation.questionIdB : relation.questionIdA,
+      }))
+      .filter(({ relatedQuestionId }) => order.has(relatedQuestionId))
+      .sort((left, right) => {
+        const scoreDiff = right.relation.similarityScore - left.relation.similarityScore;
+        if (scoreDiff !== 0) return scoreDiff;
+        return (order.get(left.relatedQuestionId) ?? 0) - (order.get(right.relatedQuestionId) ?? 0);
+      })
+      .map(({ relation, relatedQuestionId }) => ({
+        questionId: relatedQuestionId,
+        reason: relation.reason,
+        similarityScore: relation.similarityScore,
+      }));
+    return {
+      manual,
+      tagSimilar: calculateTagSimilarity(questionId, questions),
+    };
+  }
+
+  /**
+   * 新建或更新一道手动相似题。
+   *
+   * @throws DomainError 题目不存在、两题不在同一题目集、评分无效或原因超过长度限制
+   */
+  saveSimilarQuestion(input: QuestionRelationSaveInput): void {
+    const question = this.questionRepo.findQuestionById(input.questionId);
+    if (!question) throw new DomainError('题目不存在。');
+    if (input.relatedQuestionId === input.questionId) {
+      throw new DomainError('不能把题目标记为与自身相似。');
+    }
+    const relatedQuestion = this.questionRepo.findQuestionById(input.relatedQuestionId);
+    if (!relatedQuestion) throw new DomainError('相关题目不存在。');
+    if (relatedQuestion.setId !== question.setId) {
+      throw new DomainError('只能标记当前题目集内的题目。');
+    }
+    const reason = normalizeSimilarityReason(input.reason);
+    const similarityScore = normalizeSimilarityScore(input.similarityScore);
+    this.questionRelationRepo.upsertRelation({
+      questionId: input.questionId,
+      relatedQuestionId: input.relatedQuestionId,
+      reason,
+      similarityScore,
+      now: this.now(),
+    });
+  }
+
+  /**
+   * 解除一对题的手动相似关系。
+   *
+   * @throws DomainError 相似关系不存在
+   */
+  deleteSimilarQuestion(questionId: string, relatedQuestionId: string): void {
+    if (!this.questionRelationRepo.deleteRelation(questionId, relatedQuestionId)) {
+      throw new DomainError('相似关系不存在。');
     }
   }
 

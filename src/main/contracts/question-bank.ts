@@ -130,11 +130,42 @@ export type QuestionCreateInput = QuestionCreateBase &
     | { type: 'short_answer'; payload: ShortAnswerQuestionPayload }
   );
 
+/** 更新题目的输入；`setId` 必须与题目当前题目集一致。 */
+export type QuestionUpdateInput = QuestionCreateInput & { id: string };
+
+/** 更新题目时写入仓储的完整字段；题目集归属与创建时间由仓储保留。 */
+interface QuestionUpdateBase {
+  id: string;
+  stem: string;
+  explanation: string;
+  difficulty: QuestionDifficulty | null;
+  starred: boolean;
+  tags: string[];
+  sources: QuestionSource[];
+  updatedAt: number;
+}
+
+/** 更新题目的持久化输入；`type` 决定 `payload` 的结构。 */
+export type QuestionUpdateWrite = QuestionUpdateBase &
+  (
+    | { type: 'single_choice' | 'multiple_choice'; payload: ChoiceQuestionPayload }
+    | { type: 'true_false'; payload: TrueFalseQuestionPayload }
+    | { type: 'fill_blank'; payload: FillBlankQuestionPayload }
+    | { type: 'short_answer'; payload: ShortAnswerQuestionPayload }
+  );
+
 /** 新建题目集的输入；描述和颜色可省略。 */
 export interface QuestionSetCreateInput {
   name: string;
   description?: string;
   color?: string;
+}
+
+/** 更新题目集的输入；描述省略时保持原值。 */
+export interface QuestionSetUpdateInput {
+  id: string;
+  name: string;
+  description?: string;
 }
 
 /** 题目集记录。 */
@@ -156,4 +187,41 @@ export interface QuestionSetSummary extends QuestionSetEntity {
 export interface QuestionTagCount {
   name: string;
   count: number;
+}
+
+/** 手动标记的相似题关系；两个题目 id 已按字典序归一。 */
+export interface QuestionRelationEntity {
+  questionIdA: string;
+  questionIdB: string;
+  reason: string | null;
+  similarityScore: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 当前题的一道手动相似题。 */
+export interface QuestionSimilarityRelation {
+  questionId: string;
+  reason: string | null;
+  similarityScore: number;
+}
+
+/** 当前题的一道标签相似候选；score 越大越相似。 */
+export interface TagSimilarQuestion {
+  questionId: string;
+  score: number;
+}
+
+/** 保存一道手动相似题的输入。 */
+export interface QuestionRelationSaveInput {
+  questionId: string;
+  relatedQuestionId: string;
+  reason: string | null;
+  similarityScore: number;
+}
+
+/** 一道题的相似题结果：手动标记和标签类似。 */
+export interface QuestionSimilaritySummary {
+  manual: QuestionSimilarityRelation[];
+  tagSimilar: TagSimilarQuestion[];
 }

@@ -1,7 +1,9 @@
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { QuestionSetSummaryDto } from '@shared/api/question-bank-api';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 
@@ -21,10 +23,12 @@ interface QuestionSetSidebarProps {
   loading: boolean;
   onSelect: (setId: string) => void;
   onCreate: () => void;
+  onEdit: (set: QuestionSetSummaryDto) => void;
+  onDelete: (set: QuestionSetSummaryDto) => void;
   onToggleCollapse: () => void;
 }
 
-/** 题库页的题目集导航：切换题目集、新建题目集与折叠侧栏。 */
+/** 题库页的题目集导航：切换、新建、编辑、删除题目集与折叠侧栏。 */
 export function QuestionSetSidebar({
   sets,
   activeSetId,
@@ -32,8 +36,11 @@ export function QuestionSetSidebar({
   loading,
   onSelect,
   onCreate,
+  onEdit,
+  onDelete,
   onToggleCollapse,
 }: QuestionSetSidebarProps) {
+  const [openSetId, setOpenSetId] = useState<string | null>(null);
   const totalQuestions = sets.reduce((sum, set) => sum + set.questionCount, 0);
 
   return (
@@ -77,21 +84,18 @@ export function QuestionSetSidebar({
           {sets.length} 个题目集 · {totalQuestions} 道题
         </div>
       )}
-      {!collapsed && (
-        <div className="px-4 pb-2 text-xs font-medium text-ink-tertiary">题目集</div>
-      )}
+      {!collapsed && <div className="px-4 pb-2 text-xs font-medium text-ink-tertiary">题目集</div>}
 
       <ScrollArea className="min-h-0 flex-1" scrollBarClassName="w-2">
         <div
-          className={cn(
-            'flex flex-col gap-1',
-            collapsed ? 'items-center px-1 pb-2' : 'px-2 pb-3'
-          )}
+          className={cn('flex flex-col gap-1', collapsed ? 'items-center px-1 pb-2' : 'px-2 pb-3')}
         >
           {loading ? (
             <div className="px-2 py-3 text-xs text-ink-tertiary">正在加载…</div>
           ) : sets.length === 0 ? (
-            <p className={cn('px-2 py-3 text-xs text-ink-tertiary', collapsed && 'px-0 text-center')}>
+            <p
+              className={cn('px-2 py-3 text-xs text-ink-tertiary', collapsed && 'px-0 text-center')}
+            >
               {collapsed ? '暂无' : '还没有题目集'}
             </p>
           ) : (
@@ -119,30 +123,85 @@ export function QuestionSetSidebar({
               }
 
               return (
-                <Button
-                  key={set.id}
-                  type="button"
-                  variant="ghost"
-                  pressed={active}
-                  size="md"
-                  className="w-full justify-between gap-2 px-2.5"
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => onSelect(set.id)}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className={cn('size-2 shrink-0 rounded-full', dotClass)} aria-hidden="true" />
-                    <span className="truncate">{set.name}</span>
-                  </span>
-                  <span className="shrink-0 text-xs text-ink-tertiary tabular-nums">
-                    {set.questionCount}
-                  </span>
-                </Button>
+                <div key={set.id} className="flex items-center gap-0.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    pressed={active}
+                    size="md"
+                    className="min-w-0 flex-1 justify-between gap-2 px-2.5"
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => onSelect(set.id)}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={cn('size-2 shrink-0 rounded-full', dotClass)}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{set.name}</span>
+                    </span>
+                    <span className="shrink-0 text-xs text-ink-tertiary tabular-nums">
+                      {set.questionCount}
+                    </span>
+                  </Button>
+                  <Popover
+                    open={openSetId === set.id}
+                    onOpenChange={open =>
+                      setOpenSetId(previous =>
+                        open ? set.id : previous === set.id ? null : previous
+                      )
+                    }
+                  >
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        icon
+                        aria-label={`${set.name} 的更多操作`}
+                      >
+                        <MoreHorizontal />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" side="right" className="w-40 p-1">
+                      <div className="flex flex-col">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="w-full justify-start"
+                          onClick={() => {
+                            setOpenSetId(null);
+                            onEdit(set);
+                          }}
+                        >
+                          <Pencil />
+                          编辑题目集
+                        </Button>
+                        <div className="my-1 h-px bg-stroke-2" aria-hidden="true" />
+                        <Button
+                          type="button"
+                          variant="quiet"
+                          tone="danger"
+                          size="sm"
+                          className="w-full justify-start"
+                          onClick={() => {
+                            setOpenSetId(null);
+                            onDelete(set);
+                          }}
+                        >
+                          <Trash2 />
+                          删除题目集
+                        </Button>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                </div>
               );
             })
           )}
         </div>
       </ScrollArea>
-
     </aside>
   );
 }

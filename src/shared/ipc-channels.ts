@@ -101,12 +101,18 @@ export enum IpcChannel {
   // 题库
   QuestionBank_ListSets = 'questionBank:listSets',
   QuestionBank_CreateSet = 'questionBank:createSet',
+  QuestionBank_UpdateSet = 'questionBank:updateSet',
+  QuestionBank_DeleteSet = 'questionBank:deleteSet',
   QuestionBank_ListQuestions = 'questionBank:listQuestions',
   QuestionBank_GetQuestion = 'questionBank:getQuestion',
   QuestionBank_CreateQuestion = 'questionBank:createQuestion',
+  QuestionBank_UpdateQuestion = 'questionBank:updateQuestion',
   QuestionBank_ListTags = 'questionBank:listTags',
   QuestionBank_SetQuestionStarred = 'questionBank:setQuestionStarred',
   QuestionBank_DeleteQuestion = 'questionBank:deleteQuestion',
+  QuestionBank_GetSimilarQuestions = 'questionBank:getSimilarQuestions',
+  QuestionBank_SaveSimilarQuestion = 'questionBank:saveSimilarQuestion',
+  QuestionBank_DeleteSimilarQuestion = 'questionBank:deleteSimilarQuestion',
 
   // 配置
   Config_Get = 'config:get',

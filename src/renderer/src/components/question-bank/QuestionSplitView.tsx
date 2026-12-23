@@ -17,6 +17,7 @@ import { QuestionDifficulty, QuestionTypeBadge } from './QuestionMeta';
 interface QuestionSplitViewProps {
   set: QuestionSetSummaryDto;
   questions: QuestionDto[];
+  allQuestions: QuestionDto[];
   selectedQuestion: QuestionDto | null;
   revealed: boolean;
   tagTree: QuestionTagTreeNode[];
@@ -27,7 +28,9 @@ interface QuestionSplitViewProps {
   onFiltersChange: (patch: Partial<QuestionFilters>) => void;
   onClearFilters: () => void;
   onSelectQuestion: (questionId: string) => void;
+  onViewQuestion: (questionId: string) => void;
   onToggleStar: (question: QuestionDto) => void;
+  onEditQuestion: (question: QuestionDto) => void;
   onDeleteQuestion: (question: QuestionDto) => void;
   onToggleAnswer: () => void;
   onBack: () => void;
@@ -38,6 +41,7 @@ interface QuestionSplitViewProps {
 export function QuestionSplitView({
   set,
   questions,
+  allQuestions,
   selectedQuestion,
   revealed,
   tagTree,
@@ -48,7 +52,9 @@ export function QuestionSplitView({
   onFiltersChange,
   onClearFilters,
   onSelectQuestion,
+  onViewQuestion,
   onToggleStar,
+  onEditQuestion,
   onDeleteQuestion,
   onToggleAnswer,
   onBack,
@@ -86,7 +92,9 @@ export function QuestionSplitView({
           />
         </header>
 
-        <div className="px-3 py-2 text-xs text-ink-tertiary tabular-nums">当前 {questions.length} 题</div>
+        <div className="px-3 py-2 text-xs text-ink-tertiary tabular-nums">
+          当前 {questions.length} 题
+        </div>
 
         <ScrollArea className="min-h-0 flex-1" scrollBarClassName="w-2">
           <div className="flex flex-col gap-1 px-2 pb-2">
@@ -125,6 +133,7 @@ export function QuestionSplitView({
                           onToggleStar={onToggleStar}
                           onDelete={onDeleteQuestion}
                           onView={onSelectQuestion}
+                          onEdit={onEditQuestion}
                         />
                       </span>
                     </div>
@@ -163,6 +172,7 @@ export function QuestionSplitView({
               starPending={starPendingId === selectedQuestion.id}
               deletePending={deleting}
               onToggleStar={onToggleStar}
+              onEdit={onEditQuestion}
               onDelete={onDeleteQuestion}
             />
           )}
@@ -179,7 +189,11 @@ export function QuestionSplitView({
                 question={selectedQuestion}
                 revealed={revealed}
                 sourceNames={sourceNames}
+                allQuestions={allQuestions}
+                starPendingId={starPendingId}
                 onToggleAnswer={onToggleAnswer}
+                onViewQuestion={onViewQuestion}
+                onToggleStar={onToggleStar}
               />
             </div>
           ) : (

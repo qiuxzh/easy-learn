@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { QuestionWrite } from '@main/contracts/question-bank';
 import { openDatabase, type DbHandle } from '@main/infra/db/connection';
+import { createQuestionRelationRepo } from '../create-question-relation-repo';
 import { createQuestionRepo } from '../create-question-repo';
 import { createQuestionSetRepo } from '../create-question-set-repo';
 
@@ -211,22 +212,18 @@ describeWithSqlite('题库仓储', () => {
       { name: '模型评估', count: 2 },
       { name: '模型评估::过拟合', count: 1 },
     ]);
-    expect(questionRepo.findTagCountsBySetId(other.id)).toEqual([
-      { name: '模型评估', count: 1 },
-    ]);
+    expect(questionRepo.findTagCountsBySetId(other.id)).toEqual([{ name: '模型评估', count: 1 }]);
 
     const tags = handle.sqlite
       .prepare('SELECT DISTINCT tag_name AS name FROM question_tags ORDER BY tag_name')
       .all() as {
       name: string;
     }[];
-    expect(tags.map(tag => tag.name)).toEqual([
-      '模型基础',
-      '模型评估',
-      '模型评估::过拟合',
-    ]);
+    expect(tags.map(tag => tag.name)).toEqual(['模型基础', '模型评估', '模型评估::过拟合']);
     expect(
-      handle.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tags'").all()
+      handle.sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tags'")
+        .all()
     ).toEqual([]);
   });
 
@@ -255,9 +252,9 @@ describeWithSqlite('题库仓储', () => {
     const { questionRepo, set } = setup();
     const question = questionRepo.createQuestion(baseQuestion(set.id));
 
-    expect(() => handle.sqlite.prepare('DELETE FROM question_sets WHERE id = ?').run(set.id)).toThrow(
-      /FOREIGN KEY/
-    );
+    expect(() =>
+      handle.sqlite.prepare('DELETE FROM question_sets WHERE id = ?').run(set.id)
+    ).toThrow(/FOREIGN KEY/);
     handle.sqlite.prepare('DELETE FROM questions WHERE id = ?').run(question.id);
     expect(() =>
       handle.sqlite.prepare('DELETE FROM question_sets WHERE id = ?').run(set.id)
@@ -299,5 +296,183 @@ describeWithSqlite('题库仓储', () => {
     expect(handle.sqlite.prepare('SELECT COUNT(*) AS count FROM question_tags').get()).toEqual({
       count: 0,
     });
+  });
+
+  it('相似关系同一对题只存一行，写入时归一题目对并保留创建时间', () => {
+    const { questionRepo, set } = setup();
+    const relationRepo = createQuestionRelationRepo(handle);
+    const first = questionRepo.createQuestion({
+      ...baseQuestion(set.id),
+      createdAt: 3000,
+      updatedAt: 3000,
+    });
+    const second = questionRepo.createQuestion({
+      ...baseQuestion(set.id),
+      stem: '第二题',
+      createdAt: 4000,
+      updatedAt: 4000,
+    });
+    const [questionIdA, questionIdB] =
+      first.id < second.id ? [first.id, second.id] : [second.id, first.id];
+
+    const created = relationRepo.upsertRelation({
+      questionId: second.id,
+      relatedQuestionId: first.id,
+      reason: '相关',
+      similarityScore: 5,
+      now: 5000,
+    });
+
+    expect(created).toEqual({
+      questionIdA,
+      questionIdB,
+      reason: '相关',
+      similarityScore: 5,
+      createdAt: 5000,
+      updatedAt: 5000,
+    });
+    expect(relationRepo.findRelation(first.id, second.id)).toEqual(created);
+    expect(relationRepo.findRelation(second.id, first.id)).toEqual(created);
+    expect(relationRepo.findRelationsByQuestionId(first.id)).toEqual([created]);
+    expect(relationRepo.findRelationsByQuestionId(second.id)).toEqual([created]);
+
+    const updated = relationRepo.upsertRelation({
+      questionId: first.id,
+      relatedQuestionId: second.id,
+      reason: '解法类似',
+      similarityScore: 8,
+      now: 6000,
+    });
+    expect(updated).toEqual({
+      ...created,
+      reason: '解法类似',
+      similarityScore: 8,
+      updatedAt: 6000,
+    });
+    expect(handle.sqlite.prepare('SELECT COUNT(*) AS count FROM question_relations').get()).toEqual(
+      { count: 1 }
+    );
+  });
+
+  it('删除相似关系返回是否存在，删除题目时级联清理关系', () => {
+    const { questionRepo, set } = setup();
+    const relationRepo = createQuestionRelationRepo(handle);
+    const first = questionRepo.createQuestion({ ...baseQuestion(set.id) });
+    const second = questionRepo.createQuestion({
+      ...baseQuestion(set.id),
+      stem: '第二题',
+    });
+    relationRepo.upsertRelation({
+      questionId: first.id,
+      relatedQuestionId: second.id,
+      reason: '相同题型',
+      similarityScore: 6,
+      now: 5000,
+    });
+
+    expect(relationRepo.deleteRelation(second.id, first.id)).toBe(true);
+    expect(relationRepo.deleteRelation(second.id, first.id)).toBe(false);
+    relationRepo.upsertRelation({
+      questionId: first.id,
+      relatedQuestionId: second.id,
+      reason: '相同题型',
+      similarityScore: 6,
+      now: 6000,
+    });
+    questionRepo.deleteQuestion(first.id);
+    expect(relationRepo.findRelationsByQuestionId(second.id)).toEqual([]);
+    expect(handle.sqlite.prepare('SELECT COUNT(*) AS count FROM question_relations').get()).toEqual(
+      { count: 0 }
+    );
+  });
+
+  it('更新题目集名称和描述，保留颜色与创建时间；不存在时返回 undefined', () => {
+    const { setRepo, set } = setup();
+
+    const updated = setRepo.updateQuestionSet({
+      id: set.id,
+      name: '概率论',
+      description: '期末梳理',
+      now: 2000,
+    });
+
+    expect(updated).toEqual({
+      ...set,
+      name: '概率论',
+      description: '期末梳理',
+      updatedAt: 2000,
+    });
+    expect(
+      setRepo.updateQuestionSet({
+        id: 'missing',
+        name: '不存在',
+        description: '',
+        now: 2000,
+      })
+    ).toBeUndefined();
+  });
+
+  it('更新题目内容并替换标签引用，题目集归属和创建时间保持不变', () => {
+    const { questionRepo, set } = setup();
+    const created = questionRepo.createQuestion({
+      ...baseQuestion(set.id),
+      tags: ['旧标签'],
+      createdAt: 1000,
+      updatedAt: 1000,
+    });
+
+    const updated = questionRepo.updateQuestion({
+      id: created.id,
+      type: 'true_false',
+      stem: '更新后的题干',
+      payload: { answerBool: false },
+      explanation: '更新后的解析',
+      difficulty: 'hard',
+      starred: true,
+      tags: ['新标签', '新标签::子'],
+      sources: [{ resourceId: 'res-ml', locator: '第 2 章' }],
+      updatedAt: 2000,
+    });
+
+    expect(updated).toEqual({
+      ...created,
+      type: 'true_false',
+      stem: '更新后的题干',
+      payload: { answerBool: false },
+      explanation: '更新后的解析',
+      difficulty: 'hard',
+      starred: true,
+      tags: ['新标签', '新标签::子'],
+      sources: [{ resourceId: 'res-ml', locator: '第 2 章' }],
+      createdAt: 1000,
+      updatedAt: 2000,
+    });
+    expect(questionRepo.findQuestionById(created.id)).toEqual(updated);
+    expect(questionRepo.findTagCountsBySetId(set.id)).toEqual([
+      { name: '新标签', count: 1 },
+      { name: '新标签::子', count: 1 },
+    ]);
+    expect(
+      questionRepo.updateQuestion({
+        id: 'missing',
+        type: 'true_false',
+        stem: '不存在的题目',
+        payload: { answerBool: false },
+        explanation: '',
+        difficulty: null,
+        starred: false,
+        tags: [],
+        sources: [],
+        updatedAt: 3000,
+      })
+    ).toBeUndefined();
+  });
+
+  it('删除空题目集，不存在时返回 false', () => {
+    const { setRepo, set } = setup();
+
+    expect(setRepo.deleteQuestionSet(set.id)).toBe(true);
+    expect(setRepo.findQuestionSetById(set.id)).toBeUndefined();
+    expect(setRepo.deleteQuestionSet(set.id)).toBe(false);
   });
 });

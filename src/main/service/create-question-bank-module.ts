@@ -18,6 +18,7 @@ export function createQuestionBankModule(deps: { repos: Repos }): QuestionBankMo
     questionBankService: new QuestionBankService({
       questionRepo: deps.repos.questionRepo,
       questionSetRepo: deps.repos.questionSetRepo,
+      questionRelationRepo: deps.repos.questionRelationRepo,
     }),
   };
 }

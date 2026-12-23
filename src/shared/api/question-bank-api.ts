@@ -94,6 +94,18 @@ export interface CreateQuestionSetRequest {
   color?: string;
 }
 
+/** 更新题目集请求；描述省略时保持原值。 */
+export interface UpdateQuestionSetRequest {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+/** 删除题目集请求。 */
+export interface DeleteQuestionSetRequest {
+  id: string;
+}
+
 /** 切换星标的请求。 */
 export interface SetQuestionStarredRequest {
   id: string;
@@ -124,6 +136,9 @@ export type CreateQuestionRequest = QuestionCreateBase &
     | { type: 'short_answer'; payload: QuestionShortAnswerPayloadDto }
   );
 
+/** 更新题目请求；`setId` 必须与题目当前题目集一致。 */
+export type UpdateQuestionRequest = CreateQuestionRequest & { id: string };
+
 /** 题目集列表响应。 */
 export interface QuestionSetListResult {
   success: boolean;
@@ -135,6 +150,12 @@ export interface QuestionSetListResult {
 export interface QuestionSetResult {
   success: boolean;
   set?: QuestionSetDto;
+  error?: string;
+}
+
+/** 删除题目集响应。 */
+export interface QuestionSetDeleteResult {
+  success: boolean;
   error?: string;
 }
 
@@ -162,5 +183,46 @@ export interface QuestionDeleteResult {
 export interface QuestionTagListResult {
   success: boolean;
   tags?: QuestionTagCountDto[];
+  error?: string;
+}
+
+/** 当前题的一道手动相似题。 */
+export interface SimilarQuestionRelationDto {
+  questionId: string;
+  reason: string | null;
+  similarityScore: number;
+}
+
+/** 当前题的一道标签类似候选；score 越大越相似。 */
+export interface SimilarQuestionTagCandidateDto {
+  questionId: string;
+  score: number;
+}
+
+/** 相似题列表响应。 */
+export interface SimilarQuestionsResult {
+  success: boolean;
+  manual?: SimilarQuestionRelationDto[];
+  tagSimilar?: SimilarQuestionTagCandidateDto[];
+  error?: string;
+}
+
+/** 保存手动相似题的请求。 */
+export interface SaveSimilarQuestionRequest {
+  questionId: string;
+  relatedQuestionId: string;
+  reason: string | null;
+  similarityScore: number;
+}
+
+/** 删除手动相似题的请求。 */
+export interface DeleteSimilarQuestionRequest {
+  questionId: string;
+  relatedQuestionId: string;
+}
+
+/** 相似题变更的响应。 */
+export interface SimilarQuestionMutationResult {
+  success: boolean;
   error?: string;
 }
