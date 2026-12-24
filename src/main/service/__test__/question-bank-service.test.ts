@@ -73,6 +73,7 @@ function createFakeRelationRepo(
   return {
     findRelation: vi.fn(() => undefined),
     findRelationsByQuestionId: vi.fn(() => []),
+    findRelationsByQuestionIds: vi.fn(() => []),
     upsertRelation: vi.fn(),
     deleteRelation: vi.fn(() => false),
     ...overrides,
@@ -690,6 +691,51 @@ describe('QuestionBankService 相似题', () => {
     expect(() => service.deleteSimilarQuestion('q1', 'q2')).not.toThrow();
     expect(() => service.deleteSimilarQuestion('q1', 'q3')).toThrow('相似关系不存在');
     expect(relationRepo.deleteRelation).toHaveBeenCalledWith('q1', 'q2');
+  });
+
+  it('图谱包含题目集内全部题目，只保留两端都在题目集内的手动关系', () => {
+    const questions = createSimilarityQuestions();
+    const relationRepo = createFakeRelationRepo({
+      findRelationsByQuestionIds: vi.fn(() => [
+        relation('q1', 'q2', 7, '相关'),
+        relation('q1', 'q4', 5, '相同题型'),
+        relation('q1', 'other', 9, '跨集关系'),
+      ]),
+    });
+    const service = new QuestionBankService({
+      questionRelationRepo: relationRepo,
+      questionRepo: createFakeQuestionRepo({
+        findQuestionsBySetId: vi.fn(() => questions),
+      }),
+      questionSetRepo: createFakeSetRepo(),
+    });
+
+    const graph = service.getQuestionGraph('set-1');
+
+    expect(relationRepo.findRelationsByQuestionIds).toHaveBeenCalledWith(['q1', 'q2', 'q3', 'q4']);
+    expect(graph.nodes.map(node => node.id)).toEqual(['q1', 'q2', 'q3', 'q4']);
+    expect(graph.nodes[0]).toEqual({
+      id: 'q1',
+      stem: questions[0].stem,
+      type: questions[0].type,
+      difficulty: questions[0].difficulty,
+      tags: questions[0].tags,
+      starred: questions[0].starred,
+    });
+    expect(graph.edges).toEqual([
+      { sourceId: 'q1', targetId: 'q2', reason: '相关', similarityScore: 7 },
+      { sourceId: 'q1', targetId: 'q4', reason: '相同题型', similarityScore: 5 },
+    ]);
+  });
+
+  it('题目集不存在时拒绝查询图谱', () => {
+    const service = new QuestionBankService({
+      questionRelationRepo: createFakeRelationRepo(),
+      questionRepo: createFakeQuestionRepo(),
+      questionSetRepo: createFakeSetRepo({ findQuestionSetById: vi.fn(() => undefined) }),
+    });
+
+    expect(() => service.getQuestionGraph('missing')).toThrow('题目集不存在');
   });
 });
 

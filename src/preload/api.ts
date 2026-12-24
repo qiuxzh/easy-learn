@@ -68,6 +68,7 @@ import type {
   DeleteSimilarQuestionRequest,
   QuestionSetDeleteResult,
   QuestionDeleteResult,
+  QuestionGraphResult,
   SaveSimilarQuestionRequest,
   SimilarQuestionMutationResult,
   SimilarQuestionsResult,
@@ -306,6 +307,11 @@ export const api = {
         IpcChannel.QuestionBank_GetSimilarQuestions,
         questionId
       ) as Promise<SimilarQuestionsResult>,
+    getQuestionGraph: (setId: string) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_GetQuestionGraph,
+        setId
+      ) as Promise<QuestionGraphResult>,
     saveSimilarQuestion: (request: SaveSimilarQuestionRequest) =>
       ipcRenderer.invoke(
         IpcChannel.QuestionBank_SaveSimilarQuestion,

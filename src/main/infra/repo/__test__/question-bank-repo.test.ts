@@ -354,6 +354,45 @@ describeWithSqlite('题库仓储', () => {
     );
   });
 
+  it('按题目集合查询关系时只返回两端都在集合内的记录', () => {
+    const { questionRepo, set, setRepo } = setup();
+    const relationRepo = createQuestionRelationRepo(handle);
+    const otherSet = setRepo.createQuestionSet({
+      name: '概率论',
+      description: '',
+      color: 'amber',
+      now: 2000,
+    });
+    const first = questionRepo.createQuestion({ ...baseQuestion(set.id) });
+    const second = questionRepo.createQuestion({
+      ...baseQuestion(set.id),
+      stem: '第二题',
+    });
+    const outside = questionRepo.createQuestion({ ...baseQuestion(otherSet.id) });
+    relationRepo.upsertRelation({
+      questionId: first.id,
+      relatedQuestionId: second.id,
+      reason: '相关',
+      similarityScore: 5,
+      now: 5000,
+    });
+    relationRepo.upsertRelation({
+      questionId: first.id,
+      relatedQuestionId: outside.id,
+      reason: '相关',
+      similarityScore: 8,
+      now: 5000,
+    });
+
+    const [questionIdA, questionIdB] =
+      first.id < second.id ? [first.id, second.id] : [second.id, first.id];
+    expect(relationRepo.findRelationsByQuestionIds([first.id, second.id])).toEqual([
+      expect.objectContaining({ questionIdA, questionIdB }),
+    ]);
+    expect(relationRepo.findRelationsByQuestionIds([first.id, outside.id])).toHaveLength(1);
+    expect(relationRepo.findRelationsByQuestionIds([])).toEqual([]);
+  });
+
   it('删除相似关系返回是否存在，删除题目时级联清理关系', () => {
     const { questionRepo, set } = setup();
     const relationRepo = createQuestionRelationRepo(handle);

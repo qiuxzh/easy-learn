@@ -96,6 +96,10 @@ export function registerQuestionBankHandlers(questionBankService: QuestionBankSe
     return { manual: result.manual, tagSimilar: result.tagSimilar };
   });
 
+  registerHandler<string>(IpcChannel.QuestionBank_GetQuestionGraph, setId => ({
+    graph: questionBankService.getQuestionGraph(setId),
+  }));
+
   registerHandler<SaveSimilarQuestionRequest>(
     IpcChannel.QuestionBank_SaveSimilarQuestion,
     request => {

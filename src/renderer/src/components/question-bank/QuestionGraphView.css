@@ -1,0 +1,26 @@
+.question-graph-flow {
+  --xy-background-color: var(--color-background);
+  --xy-background-pattern-dots-color: var(--color-stroke-2);
+  --xy-attribution-background-color: transparent;
+  --graph-edge-neutral: color-mix(in srgb, var(--color-foreground) 26%, transparent);
+  --xy-controls-button-background-color: var(--color-card);
+  --xy-controls-button-background-color-hover: var(--color-surface-2);
+  --xy-controls-button-color: var(--color-ink-secondary);
+  --xy-controls-button-color-hover: var(--color-foreground);
+  --xy-controls-button-border-color: var(--color-stroke-2);
+  --xy-controls-box-shadow: none;
+}
+
+.question-graph-flow .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--color-stroke-3);
+  border-radius: 6px;
+}
+
+.question-graph-flow .react-flow__edgelabel-renderer {
+  z-index: 4;
+}
+
+.question-graph-flow .react-flow__attribution a {
+  color: var(--color-ink-caption);
+}

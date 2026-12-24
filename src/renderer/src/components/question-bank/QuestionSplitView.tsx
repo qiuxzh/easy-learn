@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus, SearchX } from 'lucide-react';
+import { ArrowLeft, Network, Plus, SearchX } from 'lucide-react';
 import type { QuestionDto, QuestionSetSummaryDto } from '@shared/api/question-bank-api';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -35,6 +35,7 @@ interface QuestionSplitViewProps {
   onToggleAnswer: () => void;
   onBack: () => void;
   onCreateQuestion: () => void;
+  onOpenGraph: () => void;
 }
 
 /** 点题后的双栏：左侧当前筛选下的题单，右侧当前题详情。 */
@@ -59,6 +60,7 @@ export function QuestionSplitView({
   onToggleAnswer,
   onBack,
   onCreateQuestion,
+  onOpenGraph,
 }: QuestionSplitViewProps) {
   const selectedIndex = selectedQuestion
     ? questions.findIndex(question => question.id === selectedQuestion.id)
@@ -166,6 +168,12 @@ export function QuestionSplitView({
               </>
             )}
           </div>
+          {selectedQuestion && (
+            <Button type="button" variant="outline" size="sm" onClick={onOpenGraph}>
+              <Network />
+              查看图谱
+            </Button>
+          )}
           {selectedQuestion && (
             <QuestionActions
               question={selectedQuestion}

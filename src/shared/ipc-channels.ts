@@ -111,6 +111,7 @@ export enum IpcChannel {
   QuestionBank_SetQuestionStarred = 'questionBank:setQuestionStarred',
   QuestionBank_DeleteQuestion = 'questionBank:deleteQuestion',
   QuestionBank_GetSimilarQuestions = 'questionBank:getSimilarQuestions',
+  QuestionBank_GetQuestionGraph = 'questionBank:getQuestionGraph',
   QuestionBank_SaveSimilarQuestion = 'questionBank:saveSimilarQuestion',
   QuestionBank_DeleteSimilarQuestion = 'questionBank:deleteSimilarQuestion',
 

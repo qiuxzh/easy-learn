@@ -226,3 +226,34 @@ export interface SimilarQuestionMutationResult {
   success: boolean;
   error?: string;
 }
+
+/** 题目图谱中的一个题目节点。 */
+export interface QuestionGraphNodeDto {
+  id: string;
+  stem: string;
+  type: QuestionTypeDto;
+  difficulty: QuestionDifficultyDto | null;
+  tags: string[];
+  starred: boolean;
+}
+
+/** 题目图谱中的一条手动相似关系；方向无关。 */
+export interface QuestionGraphEdgeDto {
+  sourceId: string;
+  targetId: string;
+  reason: string | null;
+  similarityScore: number;
+}
+
+/** 当前题目集的实时图谱；节点为全部题目，边为手动相似关系。 */
+export interface QuestionGraphDto {
+  nodes: QuestionGraphNodeDto[];
+  edges: QuestionGraphEdgeDto[];
+}
+
+/** 题目图谱响应。 */
+export interface QuestionGraphResult {
+  success: boolean;
+  graph?: QuestionGraphDto;
+  error?: string;
+}

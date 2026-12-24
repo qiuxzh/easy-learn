@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BookOpen, Plus, RefreshCw, SearchX } from 'lucide-react';
+import { BookOpen, Network, Plus, RefreshCw, SearchX } from 'lucide-react';
 import type { QuestionDto, QuestionSetSummaryDto } from '@shared/api/question-bank-api';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -31,6 +31,7 @@ interface QuestionGridProps {
   onEditQuestion: (question: QuestionDto) => void;
   onDeleteQuestion: (question: QuestionDto) => void;
   onCreateQuestion: () => void;
+  onOpenGraph: () => void;
   onRetry: () => void;
 }
 
@@ -75,6 +76,7 @@ export function QuestionGrid({
   onEditQuestion,
   onDeleteQuestion,
   onCreateQuestion,
+  onOpenGraph,
   onRetry,
 }: QuestionGridProps) {
   const activeFilters = hasActiveFilters(filters);
@@ -95,10 +97,16 @@ export function QuestionGrid({
               )}
             </div>
             {allQuestions.length > 0 && (
-              <Button type="button" onClick={onCreateQuestion}>
-                <Plus />
-                手动录入
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" onClick={onOpenGraph}>
+                  <Network />
+                  题目图谱
+                </Button>
+                <Button type="button" onClick={onCreateQuestion}>
+                  <Plus />
+                  手动录入
+                </Button>
+              </div>
             )}
           </header>
 

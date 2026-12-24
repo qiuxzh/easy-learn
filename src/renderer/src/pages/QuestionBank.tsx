@@ -12,6 +12,7 @@ import { QuestionDeleteDialog } from '@/components/question-bank/QuestionDeleteD
 import { QuestionSetDeleteDialog } from '@/components/question-bank/QuestionSetDeleteDialog';
 import { QuestionEditorDialog } from '@/components/question-bank/QuestionEditorDialog';
 import { QuestionGrid } from '@/components/question-bank/QuestionGrid';
+import { QuestionGraphView } from '@/components/question-bank/QuestionGraphView';
 import { QuestionSetSidebar } from '@/components/question-bank/QuestionSetSidebar';
 import { QuestionSplitView } from '@/components/question-bank/QuestionSplitView';
 import {
@@ -42,7 +43,8 @@ export function QuestionBank() {
   const [questionsError, setQuestionsError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [filters, setFilters] = useState<QuestionFilters>({ ...EMPTY_QUESTION_FILTERS });
-  const [view, setView] = useState<'grid' | 'detail'>('grid');
+  const [view, setView] = useState<'grid' | 'detail' | 'graph'>('grid');
+  const [graphReturnView, setGraphReturnView] = useState<'grid' | 'detail'>('grid');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
@@ -175,7 +177,7 @@ export function QuestionBank() {
 
   function selectSet(setId: string): void {
     if (setId === activeSetId) {
-      if (view === 'detail') {
+      if (view !== 'grid') {
         setView('grid');
         setRevealedId(null);
       }
@@ -242,6 +244,25 @@ export function QuestionBank() {
   function openQuestion(questionId: string): void {
     setSelectedId(questionId);
     setRevealedId(null);
+    setView('detail');
+  }
+
+  function openGraph(from: 'grid' | 'detail'): void {
+    setGraphReturnView(from);
+    setView('graph');
+  }
+
+  function handleBackFromGraph(): void {
+    setView(graphReturnView);
+  }
+
+  function handleOpenQuestionFromGraph(questionId: string): void {
+    if (!questions.some(question => question.id === questionId)) return;
+    if (!filteredQuestions.some(question => question.id === questionId)) {
+      setFilters({ ...EMPTY_QUESTION_FILTERS });
+    }
+    if (questionId !== selectedId) setRevealedId(null);
+    setSelectedId(questionId);
     setView('detail');
   }
 
@@ -444,6 +465,16 @@ export function QuestionBank() {
         </Button>
       </div>
     );
+  } else if (view === 'graph') {
+    workspaceContent = (
+      <QuestionGraphView
+        setId={activeSet.id}
+        setName={activeSet.name}
+        initialSelectedId={graphReturnView === 'detail' ? selectedId : null}
+        onBack={handleBackFromGraph}
+        onOpenQuestion={handleOpenQuestionFromGraph}
+      />
+    );
   } else if (view === 'grid') {
     workspaceContent = (
       <QuestionGrid
@@ -463,6 +494,7 @@ export function QuestionBank() {
         onEditQuestion={openEditQuestionEditor}
         onDeleteQuestion={requestDeleteQuestion}
         onCreateQuestion={openCreateQuestionEditor}
+        onOpenGraph={() => openGraph('grid')}
         onRetry={() => setReloadNonce(previous => previous + 1)}
       />
     );
@@ -489,6 +521,7 @@ export function QuestionBank() {
         onToggleAnswer={handleToggleAnswer}
         onBack={handleBack}
         onCreateQuestion={openCreateQuestionEditor}
+        onOpenGraph={() => openGraph('detail')}
       />
     );
   }

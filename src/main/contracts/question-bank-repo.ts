@@ -80,6 +80,8 @@ export interface QuestionRelationRepo {
   findRelation(questionId: string, relatedQuestionId: string): QuestionRelationEntity | undefined;
   /** 查询某道题参与的全部相似关系。 */
   findRelationsByQuestionId(questionId: string): QuestionRelationEntity[];
+  /** 查询两端都在给定题目集合内的全部相似关系。 */
+  findRelationsByQuestionIds(questionIds: string[]): QuestionRelationEntity[];
   /** 新建或更新一对题的相似关系；同一对题只保留一行。 */
   upsertRelation(input: QuestionRelationUpsertInput): QuestionRelationEntity;
   /** 删除一对题的相似关系；关系不存在时返回 false。 */

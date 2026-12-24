@@ -2,6 +2,7 @@ import { DomainError } from '@main/domain-error';
 import type {
   QuestionCreateInput,
   QuestionEntity,
+  QuestionGraph,
   QuestionRelationSaveInput,
   QuestionSetCreateInput,
   QuestionSetEntity,
@@ -217,6 +218,45 @@ export class QuestionBankService {
       manual,
       tagSimilar: calculateTagSimilarity(questionId, questions),
     };
+  }
+
+  /**
+   * 查询题目集图谱：全部题目为节点，手动相似关系为边。
+   *
+   * 每次调用都从题目和关系表实时生成；孤立题目同样保留为节点。
+   *
+   * @throws DomainError 题目集不存在
+   */
+  getQuestionGraph(setId: string): QuestionGraph {
+    if (!this.questionSetRepo.findQuestionSetById(setId)) {
+      throw new DomainError('题目集不存在。');
+    }
+    const questions = this.questionRepo.findQuestionsBySetId(setId);
+    const questionIds = new Set(questions.map(question => question.id));
+    const nodes = questions.map(question => ({
+      id: question.id,
+      stem: question.stem,
+      type: question.type,
+      difficulty: question.difficulty,
+      tags: question.tags,
+      starred: question.starred,
+    }));
+    const edges = this.questionRelationRepo
+      .findRelationsByQuestionIds(questions.map(question => question.id))
+      .filter(
+        relation => questionIds.has(relation.questionIdA) && questionIds.has(relation.questionIdB)
+      )
+      .map(relation => ({
+        sourceId: relation.questionIdA,
+        targetId: relation.questionIdB,
+        reason: relation.reason,
+        similarityScore: relation.similarityScore,
+      }))
+      .sort(
+        (left, right) =>
+          left.sourceId.localeCompare(right.sourceId) || left.targetId.localeCompare(right.targetId)
+      );
+    return { nodes, edges };
   }
 
   /**

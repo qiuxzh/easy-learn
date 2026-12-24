@@ -1,4 +1,4 @@
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import type {
   QuestionRelationRepo,
   QuestionRelationUpsertInput,
@@ -65,6 +65,21 @@ export function createQuestionRelationRepo(handle: DbHandle): QuestionRelationRe
         )
         .all()
         .map(toEntity),
+
+    findRelationsByQuestionIds: questionIds => {
+      if (questionIds.length === 0) return [];
+      return handle.db
+        .select()
+        .from(questionRelationTable)
+        .where(
+          and(
+            inArray(questionRelationTable.questionIdA, questionIds),
+            inArray(questionRelationTable.questionIdB, questionIds)
+          )
+        )
+        .all()
+        .map(toEntity);
+    },
 
     upsertRelation: (input: QuestionRelationUpsertInput) => {
       const [questionIdA, questionIdB] = normalizePair(input.questionId, input.relatedQuestionId);

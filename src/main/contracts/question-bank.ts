@@ -225,3 +225,27 @@ export interface QuestionSimilaritySummary {
   manual: QuestionSimilarityRelation[];
   tagSimilar: TagSimilarQuestion[];
 }
+
+/** 题目图谱中的一个题目节点。 */
+export interface QuestionGraphNode {
+  id: string;
+  stem: string;
+  type: QuestionType;
+  difficulty: QuestionDifficulty | null;
+  tags: string[];
+  starred: boolean;
+}
+
+/** 题目图谱中的一条手动相似关系；方向无关。 */
+export interface QuestionGraphEdge {
+  sourceId: string;
+  targetId: string;
+  reason: string | null;
+  similarityScore: number;
+}
+
+/** 当前题目集的实时图谱；节点为全部题目，边为手动相似关系。 */
+export interface QuestionGraph {
+  nodes: QuestionGraphNode[];
+  edges: QuestionGraphEdge[];
+}
