@@ -8,7 +8,7 @@ import { useTabsStore } from '@/stores/tabs-store';
 import { cn } from '@/lib/utils';
 import type { UIMessageUser } from '@/types/chat-view';
 import { getTextOfParts, isImagePart } from '@/utils/chat-view-util';
-import { toAttachmentUrl } from '@/utils/image-util';
+import { toAttachmentUrl } from '@shared/utils/app-url';
 import { ImagePreviewDialog } from './ImagePreview';
 
 export type UserMessageProps = {

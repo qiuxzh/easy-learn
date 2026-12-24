@@ -4,13 +4,14 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ResourceChunkDraft } from '@main/contracts/resource-ocr';
 import type { TransactionRunner } from '@main/contracts/transaction';
-import type { LibraryFileStore } from '../library-storage';
+import { LibraryStorage, type LibraryFileStore } from '../library-storage';
 import { LibraryService, type LibraryServiceDeps } from '../library-service';
 import {
   PDF_DOC_META,
   createEntities,
   createOcrRepo,
   createRepo,
+  createTestPaths,
   makeEpub,
   resource,
 } from './resource-fixtures';
@@ -62,6 +63,7 @@ function createBatchService(extraEntities: ReturnType<typeof resource>[] = []) {
       throw new Error('not used');
     },
     resolveBlob: () => null,
+    openBlob: () => null,
     removeBlobs: (blobPaths: readonly (string | null)[]) => {
       for (const blobPath of blobPaths) if (blobPath) deletedBlobs.push(blobPath);
     },
@@ -85,6 +87,7 @@ function createService(): LibraryService {
       throw new Error('not used');
     },
     resolveBlob: () => null,
+    openBlob: () => null,
     removeBlobs: () => undefined,
   } as LibraryFileStore;
   const transaction: TransactionRunner = fn => fn();
@@ -175,6 +178,7 @@ describe('LibraryService 打开资料', () => {
           throw new Error('not used');
         },
         resolveBlob: () => filePath,
+        openBlob: () => null,
         removeBlobs: () => undefined,
       } as LibraryFileStore;
       const transaction: TransactionRunner = fn => fn();
@@ -196,6 +200,62 @@ describe('LibraryService 打开资料', () => {
   });
 });
 
+describe('LibraryService 内容读取', () => {
+  it('按资源 ID 返回文件流和类型，文件夹与不存在的 ID 没有内容', async () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-service-content-'));
+    try {
+      const paths = createTestPaths(rootDir);
+      fs.mkdirSync(paths.libraryDir, { recursive: true });
+      fs.writeFileSync(path.join(paths.libraryDir, 'md-1.md'), '资料正文');
+      const service = new LibraryService({
+        resourceRepo: createRepo(createEntities(), new Map()),
+        storage: new LibraryStorage(paths),
+        transaction: fn => fn(),
+        ...createChunkDeps(),
+      });
+
+      const content = service.openResourceContent('md1');
+      if (!content) throw new Error('缺少资料内容');
+      expect(content.contentType).toBe('text/markdown');
+      const body = content.body instanceof Uint8Array ? new Uint8Array(content.body) : content.body;
+      expect(await new Response(body).text()).toBe('资料正文');
+      expect(service.openResourceContent('f1')).toBeUndefined();
+      expect(service.openResourceContent('missing')).toBeUndefined();
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it('资料记录指向库外路径时拒绝读取', () => {
+    const service = new LibraryService({
+      resourceRepo: createRepo(
+        [
+          resource({
+            id: 'outside',
+            name: 'outside.txt',
+            format: 'txt',
+            blobPath: '../outside.txt',
+            sizeBytes: 1,
+          }),
+        ],
+        new Map()
+      ),
+      storage: {
+        importFile: () => {
+          throw new Error('not used');
+        },
+        resolveBlob: () => null,
+        openBlob: () => null,
+        removeBlobs: () => undefined,
+      },
+      transaction: fn => fn(),
+      ...createChunkDeps(),
+    });
+
+    expect(() => service.openResourceContent('outside')).toThrow('资料存储路径无效');
+  });
+});
+
 describe('LibraryService 正文分片', () => {
   it('EPUB 按 spine 切分，定位串落到字符级', async () => {
     const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-service-chunk-'));
@@ -212,6 +272,7 @@ describe('LibraryService 正文分片', () => {
             throw new Error('not used');
           },
           resolveBlob: () => filePath,
+          openBlob: () => null,
           removeBlobs: () => undefined,
         } as LibraryFileStore,
         transaction: fn => fn(),
@@ -253,6 +314,7 @@ describe('LibraryService 正文分片', () => {
           throw new Error('not used');
         },
         resolveBlob: () => null,
+        openBlob: () => null,
         removeBlobs: () => undefined,
       } as LibraryFileStore,
       transaction: fn => fn(),
@@ -296,6 +358,7 @@ describe('LibraryService 正文分片', () => {
             throw new Error('not used');
           },
           resolveBlob: () => null,
+          openBlob: () => null,
           removeBlobs: () => undefined,
         } as LibraryFileStore,
         transaction: fn => fn(),

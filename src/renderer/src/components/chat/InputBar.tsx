@@ -37,7 +37,7 @@ import { useLibraryStore } from '@/stores/library-store';
 import { useTabsStore } from '@/stores/tabs-store';
 import type { ImageContent, ThinkingLevel } from '@shared/types/chat';
 import type { ResourceDTO } from '@shared/types/library';
-import { toAttachmentUrl } from '@/utils/image-util';
+import { toAttachmentUrl } from '@shared/utils/app-url';
 import { SendButton } from './SendButton';
 import { ImagePreviewDialog } from './ImagePreview';
 import { ModeSelector, type ModeOption } from './ModeSelector';

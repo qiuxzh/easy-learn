@@ -1,5 +1,7 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import mime from 'mime-types';
+import { toResourceUrl } from '@shared/utils/app-url';
 import { RESOURCE_FORMATS } from '@shared/types/library';
 import type {
   DeleteResourcesResultDTO,
@@ -17,6 +19,7 @@ import type {
   StorageUsageDTO,
 } from '@shared/types/library';
 import type { ResourceEntity } from '@main/contracts/resource';
+import type { AppContent } from '@main/contracts/app-content';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
 import type { ResourceChunkRepo, ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
 import type { TransactionRunner } from '@main/contracts/transaction';
@@ -488,10 +491,22 @@ export class LibraryService {
     return { moved, failed };
   }
 
-  /** 按资源 id 解析库内源文件的相对路径，供 app:// 寻址；不是文件时返回 null。 */
-  resolveResourceBlob(id: string): string | null {
+  /**
+   * 按资源 ID 打开源文件内容。
+   *
+   * @returns 内容流、MIME 与字节数；ID 不存在或不是文件时为 undefined
+   * @throws 文件存储路径无效或文件不可读时抛出
+   */
+  openResourceContent(id: string): AppContent | undefined {
     const entity = this.resourceRepo.findById(id);
-    return entity?.kind === 'file' ? entity.blobPath : null;
+    if (!entity || entity.kind !== 'file' || !entity.blobPath) return undefined;
+    const body = this.storage.openBlob(entity.blobPath);
+    if (!body) throw new Error('资料存储路径无效');
+    return {
+      body,
+      contentType: mime.lookup(entity.name) || 'application/octet-stream',
+      ...(entity.sizeBytes !== null ? { size: entity.sizeBytes } : {}),
+    };
   }
 
   /**
@@ -918,7 +933,7 @@ export class LibraryService {
       lastOpenedAt: entity.lastOpenedAt,
       starred: entity.starred,
       childrenCount,
-      url: entity.kind === 'file' ? `app:///resource/${entity.id}` : null,
+      url: entity.kind === 'file' ? toResourceUrl(entity.id) : null,
       createdAt: entity.createdAt,
       updatedAt: entity.updatedAt,
     };

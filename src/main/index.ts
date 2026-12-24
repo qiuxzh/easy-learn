@@ -9,7 +9,9 @@ import { createWindow } from './window';
 import { setupIpcHandlers } from './ipc/setup';
 import { bootstrap, type App } from './bootstrap';
 import { createPaths, type Paths } from './paths';
-import { registerAppProtocol, registerAppProtocolPrivileges } from './app-protocol';
+import { registerAppProtocol, registerAppProtocolPrivileges } from './app-protocol/app-protocol';
+import { APP_ATTACHMENT_ROUTE, APP_RESOURCE_ROUTE } from '@shared/utils/app-url';
+import type { AppContentLoaders } from './contracts/app-content';
 
 // 开发环境可用独立用户数据目录，避免与主工作树共用数据库和缓存。
 const devUserDataDir = process.env.EASY_LEARN_USER_DATA;
@@ -58,12 +60,19 @@ function startApplication(): App {
   ensureUserDataDir(paths);
 
   const app = bootstrap({ paths });
-  registerAppProtocol({
-    dataDir: paths.dataDir,
-    attachmentService: app.services.attachmentService,
-    libraryDir: paths.libraryDir,
-    resolveResourceBlob: id => app.services.libraryService.resolveResourceBlob(id),
-  });
+  const contentLoaders: AppContentLoaders = {
+    [APP_ATTACHMENT_ROUTE]: id => {
+      const attachment = app.services.attachmentService.read(id);
+      if (!attachment) return undefined;
+      return {
+        body: attachment.bytes,
+        contentType: attachment.mimeType,
+        size: attachment.size,
+      };
+    },
+    [APP_RESOURCE_ROUTE]: id => app.services.libraryService.openResourceContent(id),
+  };
+  registerAppProtocol(contentLoaders);
   setupIpcHandlers(app);
   log.info('IPC handlers registered');
 

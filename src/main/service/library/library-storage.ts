@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import type { ResourceFormat } from '@shared/types/library';
 import type { Paths } from '@main/paths';
 import { isInsideDir, toPosixRelative } from '@main/utils/attachment-util';
@@ -17,6 +18,9 @@ export interface LibraryFileStore {
 
   /** 把库内相对路径解析为绝对路径；越界路径返回 null。 */
   resolveBlob(blobPath: string): string | null;
+
+  /** 打开库内文件的内容流；越界路径返回 null，文件不可读时抛出。 */
+  openBlob(blobPath: string): ReadableStream<Uint8Array> | null;
 
   /** 删除若干库内文件；越界路径直接拒绝，单个失败只记日志。 */
   removeBlobs(blobPaths: readonly (string | null)[]): void;
@@ -80,5 +84,13 @@ export class LibraryStorage implements LibraryFileStore {
   resolveBlob(blobPath: string): string | null {
     const target = path.resolve(this.dataDir, blobPath);
     return isInsideDir(this.libraryDir, target) ? target : null;
+  }
+
+  /** 打开库内文件的内容流；越界路径返回 null，文件不可读时抛出。 */
+  openBlob(blobPath: string): ReadableStream<Uint8Array> | null {
+    const target = this.resolveBlob(blobPath);
+    if (!target) return null;
+    if (!fs.statSync(target).isFile()) throw new Error('资料存储路径不是文件');
+    return Readable.toWeb(fs.createReadStream(target)) as ReadableStream<Uint8Array>;
   }
 }
