@@ -168,7 +168,7 @@ describe('Agent', () => {
     const streamFn = createFauxStreamFn([fauxMessage('回答')]);
     const agent = new Agent({
       streamFn,
-      convertToLlm: createConvertToLlm({ supportsImage: false }),
+      convertToLlm: createConvertToLlm({ supportsImage: () => false }),
       initialState: { systemPrompt: '', tools: [] },
     });
     agent.preRun = () => {
@@ -197,7 +197,7 @@ describe('Agent', () => {
     ]);
     const agent = new Agent({
       streamFn,
-      convertToLlm: createConvertToLlm({ supportsImage: false }),
+      convertToLlm: createConvertToLlm({ supportsImage: () => false }),
       initialState: { systemPrompt: '', tools: [noopTool] },
     });
 

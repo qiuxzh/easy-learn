@@ -21,6 +21,8 @@ export interface ArchitectureGate {
   name: string;
   /** 相对仓库根的源文件 glob，只在 src 下的 .ts/.tsx 中匹配。 */
   from: string[];
+  /** `from` 中不应用该门禁的源文件 glob；写错匹配不到文件时报告漂移。 */
+  allowFrom?: string[];
   forbid: ForbiddenTarget[];
 }
 
@@ -126,10 +128,29 @@ function isPackageTarget(target: string): boolean {
   return !target.startsWith('src/');
 }
 
-/** 检查门禁目标是否还存在；返回 null 表示存在，否则返回漂移原因。 */
-function validateTarget(target: string, root: string): string | null {
+/**
+ * 检查门禁目标是否还存在；返回 null 表示存在，否则返回漂移原因。
+ * 包目标按项目的模块解析选项检查，以支持只暴露 ESM 导入条件的依赖。
+ */
+function validateTarget(
+  target: string,
+  root: string,
+  compilerOptions: ts.CompilerOptions,
+  resolutionCache: ts.ModuleResolutionCache
+): string | null {
   if (isPackageTarget(target)) {
     if (builtinModules.includes(target.replace(/^node:/, ''))) return null;
+    if (
+      ts.resolveModuleName(
+        target,
+        path.join(root, 'src', '__architecture_probe__.ts'),
+        compilerOptions,
+        ts.sys,
+        resolutionCache
+      ).resolvedModule
+    ) {
+      return null;
+    }
     try {
       require.resolve(target);
       return null;
@@ -238,13 +259,23 @@ export function runArchitectureSpec(options: ArchitectureSpecOptions = {}): Arch
   const errors = validateTsconfigPaths(root, compilerOptions);
 
   for (const gate of gates) {
-    const files = sourceFiles.filter(file => gate.from.some(glob => matchesGlob(file, glob)));
+    const allowFrom = gate.allowFrom ?? [];
+    for (const glob of allowFrom) {
+      if (!sourceFiles.some(file => matchesGlob(file, glob))) {
+        errors.push(`[漂移] 门禁「${gate.name}」的 allowFrom 没有匹配到任何文件: ${glob}`);
+      }
+    }
+    const files = sourceFiles.filter(
+      file =>
+        gate.from.some(glob => matchesGlob(file, glob)) &&
+        !allowFrom.some(glob => matchesGlob(file, glob))
+    );
     // from 匹配不到任何文件说明规则已失效（glob 写错或目录不存在），必须报漂移，否则这条门禁会一直静默通过。
     if (files.length === 0) {
       errors.push(`[漂移] 门禁「${gate.name}」没有匹配到任何文件: ${gate.from.join(', ')}`);
     }
     for (const target of gate.forbid) {
-      const reason = validateTarget(target.to, root);
+      const reason = validateTarget(target.to, root, compilerOptions, resolutionCache);
       if (reason) errors.push(`[漂移] 门禁「${gate.name}」: ${reason}`);
     }
     for (const file of files) {

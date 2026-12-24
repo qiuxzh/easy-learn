@@ -104,7 +104,7 @@ export default [
       react: { version: 'detect' },
     },
   },
-  ...ARCHITECTURE_GATES.map(gate => ({
+  ...ARCHITECTURE_GATES.filter(gate => !gate.allowFrom?.length).map(gate => ({
     files: gate.from,
     rules: {
       'no-restricted-imports': [

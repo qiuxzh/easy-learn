@@ -1,4 +1,4 @@
-﻿import { Compile } from 'typebox/compile';
+import { Compile } from 'typebox/compile';
 import type { TLocalizedValidationError } from 'typebox/error';
 import {
   MODEL_DEFAULTS,
@@ -9,15 +9,9 @@ import {
   type ProviderConfig,
 } from '@shared/config';
 import type { Api } from '@shared/types/chat';
-import { createOpenAiCompletionsStreamFn } from './api/openai-completions';
+import { createPiModelBackend, type PiModelBackend } from './pi/gateway';
 import { createFailedStream, type StreamFn } from './stream-fn';
 import type { Model } from './types';
-
-/** 向某个 provider 发起请求所需的授权信息。 */
-export interface ProviderAuth {
-  apiKey?: string;
-  baseUrl: string;
-}
 
 /**
  * 模型配置的读取函数，由调用方注入。
@@ -63,6 +57,19 @@ function toModel(
   };
 }
 
+/** 从一份 provider 配置集合汇总应用运行时模型。 */
+function collectModels(
+  providers: ReadonlyMap<string, ProviderConfig>,
+  providerId?: string
+): Model<Api>[] {
+  const models: Model<Api>[] = [];
+  for (const [id, provider] of providers) {
+    if (providerId !== undefined && id !== providerId) continue;
+    for (const definition of provider.models) models.push(toModel(id, provider, definition));
+  }
+  return models;
+}
+
 /**
  * 模型配置内容的解析与查询入口。
  * 配置非法（读取失败、JSON 解析失败、字段校验不通过）时视为空配置，
@@ -70,13 +77,11 @@ function toModel(
  */
 export class ModelRuntime {
   private readonly load: ModelConfigLoader;
-  /** 各 api 协议对应的流式实现，键即 Model.api */
-  private readonly streamFns: Record<string, StreamFn> = {
-    'openai-completions': createOpenAiCompletionsStreamFn(provider => this.getAuth(provider)),
-  };
   private providers = new Map<string, ProviderConfig>();
   private defaultSelection: ModelsDefaultSelection | undefined;
   private loadError: string | undefined;
+  /** 与当前配置同一代的 pi-ai 运行时；配置非法时为空 */
+  private backend: PiModelBackend | undefined;
 
   private constructor(load: ModelConfigLoader) {
     this.load = load;
@@ -98,6 +103,7 @@ export class ModelRuntime {
     this.providers = new Map();
     this.defaultSelection = undefined;
     this.loadError = undefined;
+    this.backend = undefined;
 
     let raw: unknown;
     try {
@@ -118,8 +124,21 @@ export class ModelRuntime {
     }
 
     const config = raw as ModelsConfig;
-    this.providers = new Map(Object.entries(config.providers));
+    const providers = new Map(Object.entries(config.providers));
+    const apiKeys = new Map<string, string | undefined>();
+    for (const [id, provider] of providers) apiKeys.set(id, provider.apiKey);
+
+    let backend: PiModelBackend;
+    try {
+      backend = createPiModelBackend(collectModels(providers), id => apiKeys.get(id));
+    } catch (error) {
+      this.loadError = `模型运行时创建失败: ${error instanceof Error ? error.message : error}`;
+      return;
+    }
+
+    this.providers = providers;
     this.defaultSelection = config.default;
+    this.backend = backend;
   }
 
   /**
@@ -140,18 +159,7 @@ export class ModelRuntime {
    * 列出模型；传入 providerId 时只返回该 provider 下的模型
    */
   listModels(providerId?: string): Model<Api>[] {
-    const entries = providerId
-      ? ([[providerId, this.providers.get(providerId)]] as [string, ProviderConfig | undefined][])
-      : [...this.providers.entries()];
-
-    const models: Model<Api>[] = [];
-    for (const [id, provider] of entries) {
-      if (!provider) continue;
-      for (const definition of provider.models) {
-        models.push(toModel(id, provider, definition));
-      }
-    }
-    return models;
+    return collectModels(this.providers, providerId);
   }
 
   /**
@@ -162,15 +170,6 @@ export class ModelRuntime {
     const definition = provider?.models.find(model => model.id === modelId);
     if (!provider || !definition) return undefined;
     return toModel(providerId, provider, definition);
-  }
-
-  /**
-   * 取某个 provider 的授权信息，供发起请求时使用
-   */
-  getAuth(providerId: string): ProviderAuth | undefined {
-    const provider = this.providers.get(providerId);
-    if (!provider) return undefined;
-    return { apiKey: provider.apiKey, baseUrl: provider.baseUrl };
   }
 
   /**
@@ -186,14 +185,14 @@ export class ModelRuntime {
   }
 
   /**
-   * 产出 Agent 使用的流式函数：每次调用按传入模型的 api 选择协议实现。
-   * 未注册的协议不抛异常，而是产出一条以 error 收尾的事件流
+   * 产出 Agent 使用的流式函数：每次请求使用当前配置对应的 pi-ai 快照。
+   * 不支持的协议、未配置的密钥和运行时故障都通过错误事件流交给调用方
    */
   createStreamFn(): StreamFn {
     return (model, context, options) => {
-      const impl = this.streamFns[model.api];
-      if (!impl) return createFailedStream(model, `不支持的 api 协议 "${model.api}"`);
-      return impl(model, context, options);
+      const backend = this.backend;
+      if (!backend) return createFailedStream(model, '模型运行时未初始化');
+      return backend.stream(model, context, options);
     };
   }
 }

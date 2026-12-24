@@ -67,14 +67,17 @@ export function createSessionRuntime(options: CreateSessionRuntimeOptions): Sess
     initialState.thinkingLevel = thinkingLevel;
   }
 
-  const agent = new Agent({
+  let agent: Agent;
+  // 模型可在会话存续期间切换，图片投影按请求实际使用的模型判断
+  const convertToLlm = createConvertToLlm({
+    supportsImage: () => agent.state.model.input.includes('image'),
+    readAttachment: options.readAttachment,
+  });
+
+  agent = new Agent({
     initialState,
     streamFn: options.streamFn ?? modelRuntime.createStreamFn(),
-    // 上下文消息投影成 user 消息；图片以落盘路径入上下文，发往模型前在这里读成 base64，模型不支持时降级为占位文本
-    convertToLlm: createConvertToLlm({
-      supportsImage: model?.input.includes('image') ?? false,
-      readAttachment: options.readAttachment,
-    }),
+    convertToLlm,
   });
 
   return new SessionRuntime({ agent, branchId, persistence });

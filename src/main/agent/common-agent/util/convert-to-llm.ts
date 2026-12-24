@@ -21,8 +21,8 @@ const ENVELOPE_CLOSE_PATTERN = /<\/system-reminder\s*>/gi;
 
 /** 创建 convertToLlm 的选项。 */
 export interface ConvertToLlmOptions {
-  /** 当前模型是否支持图片 */
-  supportsImage: boolean;
+  /** 读取当前请求所用模型是否支持图片；模型可能在会话存续期间切换。 */
+  supportsImage: () => boolean;
   /**
    * 按附件 id 读取 base64 与 MIME；由调用方注入。
    *
@@ -55,7 +55,7 @@ function hydrateContent(
       continue;
     }
 
-    if (!options.supportsImage) {
+    if (!options.supportsImage()) {
       if (!previousWasPlaceholder) result.push({ type: 'text', text: UNSUPPORTED_PLACEHOLDER });
       previousWasPlaceholder = true;
       continue;

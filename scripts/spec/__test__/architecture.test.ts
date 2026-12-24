@@ -96,6 +96,39 @@ describe('runArchitectureSpec', () => {
     expect(result.errors).toEqual([]);
   });
 
+  it('allowFrom 允许例外目录绕过门禁，其余文件仍被禁止', () => {
+    const root = makeFixture({
+      ...baseFiles(),
+      'src/main/books/a.ts': "import '../infra/db/connection';",
+      'src/main/books/pi/adapter.ts': "import '../../infra/db/connection';",
+    });
+    const result = runArchitectureSpec({
+      root,
+      gates: [
+        {
+          ...gate('src/main/books/**/*.ts', 'src/main/infra/db'),
+          allowFrom: ['src/main/books/pi/**'],
+        },
+      ],
+    });
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain('src/main/books/a.ts');
+  });
+
+  it('allowFrom 没有匹配文件时报告漂移', () => {
+    const root = makeFixture(baseFiles());
+    const result = runArchitectureSpec({
+      root,
+      gates: [
+        {
+          ...gate('src/main/books/**/*.ts', 'src/main/infra/db'),
+          allowFrom: ['src/main/books/pi/**'],
+        },
+      ],
+    });
+    expect(result.errors.some(error => error.includes('allowFrom 没有匹配到任何文件'))).toBe(true);
+  });
+
   it('门禁目标不存在时报告漂移', () => {
     const root = makeFixture(baseFiles());
     const result = runArchitectureSpec({

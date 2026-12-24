@@ -105,16 +105,6 @@ describe('ModelRuntime', () => {
     expect(runtime.listProviders()).toEqual([]);
   });
 
-  it('按 provider 取授权信息', () => {
-    const runtime = ModelRuntime.create(loaderOf(config));
-
-    expect(runtime.getAuth('deepseek')).toEqual({
-      apiKey: 'sk-deepseek',
-      baseUrl: 'https://api.deepseek.com',
-    });
-    expect(runtime.getAuth('not-exist')).toBeUndefined();
-  });
-
   it('默认模型：声明有效时用声明，无效时回退到第一个', () => {
     expect(ModelRuntime.create(loaderOf(config)).getDefaultModel()?.id).toBe('deepseek-reasoner');
 
@@ -138,5 +128,57 @@ describe('ModelRuntime', () => {
 
     expect(eventTypes).toEqual(['error']);
     expect((await failed.result()).errorMessage).toContain('no-such-api');
+  });
+
+  it('provider 未配置 apiKey 时返回 error 流且不发起请求', async () => {
+    const runtime = ModelRuntime.create(
+      loaderOf({
+        providers: {
+          deepseek: {
+            baseUrl: 'http://127.0.0.1:1/v1',
+            models: [{ id: 'deepseek-chat' }],
+          },
+        },
+      })
+    );
+    const model = runtime.getModel('deepseek', 'deepseek-chat') as Model<Api>;
+
+    const failed = await runtime.createStreamFn()(model, { messages: [] });
+    expect(failed).toBeDefined();
+    const events = [];
+    for await (const event of failed) events.push(event.type);
+
+    expect(events).toEqual(['error']);
+    expect((await failed.result()).errorMessage).toContain('未配置 apiKey');
+  });
+
+  it('配置重载后，已经创建的 StreamFn 在下一次请求使用新快照', async () => {
+    let current = {
+      providers: {
+        deepseek: {
+          baseUrl: 'http://127.0.0.1:1/v1',
+          apiKey: 'sk-test',
+          models: [{ id: 'old-model' }],
+        },
+      },
+    };
+    const runtime = ModelRuntime.create(() => current);
+    const streamFn: StreamFn = runtime.createStreamFn();
+    const oldModel = runtime.getModel('deepseek', 'old-model') as Model<Api>;
+
+    current = {
+      providers: {
+        deepseek: {
+          baseUrl: 'http://127.0.0.1:1/v1',
+          apiKey: 'sk-test',
+          models: [{ id: 'new-model' }],
+        },
+      },
+    };
+    runtime.reload();
+
+    expect(runtime.getModel('deepseek', 'old-model')).toBeUndefined();
+    const failed = await streamFn(oldModel, { messages: [] });
+    expect((await failed.result()).errorMessage).toContain('不在当前配置中');
   });
 });

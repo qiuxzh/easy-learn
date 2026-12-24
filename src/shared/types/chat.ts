@@ -7,65 +7,11 @@
 
 import type { ContextMessage } from '@shared/types/chat/context';
 
-/** 内置的模型 API 种类。 */
-export type KnownApi =
-  | 'openai-completions'
-  | 'mistral-conversations'
-  | 'openai-responses'
-  | 'azure-openai-responses'
-  | 'openai-codex-responses'
-  | 'anthropic-messages'
-  | 'bedrock-converse-stream'
-  | 'google-generative-ai'
-  | 'google-vertex'
-  | 'pi-messages';
+/** provider 标识；由配置的 provider 键名定义。 */
+export type ProviderId = string;
 
-/** 内置的模型服务商。 */
-export type KnownProvider =
-  | 'amazon-bedrock'
-  | 'ant-ling'
-  | 'anthropic'
-  | 'google'
-  | 'google-vertex'
-  | 'openai'
-  | 'azure-openai-responses'
-  | 'openai-codex'
-  | 'radius'
-  | 'nvidia'
-  | 'deepseek'
-  | 'github-copilot'
-  | 'xai'
-  | 'groq'
-  | 'cerebras'
-  | 'openrouter'
-  | 'vercel-ai-gateway'
-  | 'zai'
-  | 'zai-coding-cn'
-  | 'mistral'
-  | 'minimax'
-  | 'minimax-cn'
-  | 'moonshotai'
-  | 'moonshotai-cn'
-  | 'huggingface'
-  | 'fireworks'
-  | 'together'
-  | 'baseten'
-  | 'opencode'
-  | 'opencode-go'
-  | 'kimi-coding'
-  | 'cloudflare-workers-ai'
-  | 'cloudflare-ai-gateway'
-  | 'qwen-token-plan'
-  | 'qwen-token-plan-cn'
-  | 'qwen-token-plan-individual'
-  | 'xiaomi'
-  | 'xiaomi-token-plan-cn'
-  | 'xiaomi-token-plan-ams'
-  | 'xiaomi-token-plan-sgp';
-
-export type ProviderId = KnownProvider | string;
-
-export type Api = KnownApi | (string & {});
+/** 模型接口协议标识；已经接入的协议由模型适配层决定。 */
+export type Api = string;
 
 export interface TextContent {
   type: 'text';

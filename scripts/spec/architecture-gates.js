@@ -1,16 +1,23 @@
 /**
  * 架构门禁的唯一来源。
  *
- * 当前只约束 service 目录；chat、agent 暂不设门禁，后续迁移进 service 后再纳入。
  * `from` 是源文件 glob，`to` 是项目内路径或 npm 包名；不使用 import alias。
+ * `allowFrom` 是 `from` 中不应用该门禁的源文件 glob，用于“只有某个目录可以使用某依赖”的规则。
  * architecture.check.ts 用 TypeScript 模块解析把模块说明符还原成真实路径再与门禁的项目路径目标比较，包名目标按字面量匹配，并检查门禁目标、tsconfig paths 与 from glob 是否失效。
  * ESLint 用同一份门禁数据生成 no-restricted-imports 规则做字面量匹配，在 lint 时提供不需要模块解析的早期反馈，不解析真实目标，也不检查漂移。
+ * 带 allowFrom 的门禁没有 ESLint 规则：多个 no-restricted-imports 配置会互相覆盖，这类依赖边界由 architecture.check.ts 的解析结果最终判定。
  */
 
 const forbid = (to, reason, allowTypeOnly = false) => ({ to, reason, allowTypeOnly });
 
 /** @type {import('./architecture.check.js').ArchitectureGate[]} */
 export const ARCHITECTURE_GATES = [
+  {
+    name: 'pi-ai 只在模型适配层使用',
+    from: ['src/**/*.{ts,tsx}'],
+    allowFrom: ['src/main/agent/model/pi/**'],
+    forbid: [forbid('@earendil-works/pi-ai', 'pi-ai 只能由模型适配层使用')],
+  },
   {
     name: 'service 不依赖 Electron、数据库与装配根',
     from: ['src/main/service/**'],

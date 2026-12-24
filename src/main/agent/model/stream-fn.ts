@@ -26,19 +26,28 @@ export type StreamFn = (
  */
 export function createFailedStream(
   model: Model<Api>,
-  message: string
+  message: string,
+  reason: 'error' | 'aborted' = 'error'
 ): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
-  const failed: AssistantMessage = {
+  stream.push({ type: 'error', reason, error: createFailedMessage(model, message, reason) });
+  return stream;
+}
+
+/** 构造一条表示请求未成功的助手消息，供失败事件流复用。 */
+export function createFailedMessage(
+  model: Model<Api>,
+  message: string,
+  reason: 'error' | 'aborted' = 'error'
+): AssistantMessage {
+  return {
     role: 'assistant',
     content: [],
     api: model.api,
     provider: model.provider,
     model: model.id,
-    stopReason: 'error',
+    stopReason: reason,
     errorMessage: message,
     timestamp: Date.now(),
   };
-  stream.push({ type: 'error', reason: 'error', error: failed });
-  return stream;
 }

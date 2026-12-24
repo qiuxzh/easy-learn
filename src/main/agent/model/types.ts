@@ -35,7 +35,7 @@ export interface LLMContext {
   tools?: Tool[];
 }
 
-export type ToolChoice = 'auto' | 'none' | 'required';
+export type ToolChoice = 'auto' | 'none';
 
 /**
  * 调用大模型需要的参数

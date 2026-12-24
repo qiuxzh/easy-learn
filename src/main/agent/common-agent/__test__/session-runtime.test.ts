@@ -21,7 +21,7 @@ function createRuntime(stream: ReturnType<typeof createFauxStreamFn>, tools: Age
   const persistence = new RepositorySessionPersistence(repos.branchRepo, repos.entryRepo);
   const agent = new Agent({
     streamFn: stream,
-    convertToLlm: createConvertToLlm({ supportsImage: false }),
+    convertToLlm: createConvertToLlm({ supportsImage: () => false }),
     initialState: { systemPrompt: '', tools },
   });
   return {
@@ -230,7 +230,7 @@ describe('SessionRuntime 变换安装', () => {
     const stream = createFauxStreamFn([fauxMessage('回答')]);
     const agent = new Agent({
       streamFn: stream,
-      convertToLlm: createConvertToLlm({ supportsImage: false }),
+      convertToLlm: createConvertToLlm({ supportsImage: () => false }),
       initialState: {
         systemPrompt: '',
         tools: [],
