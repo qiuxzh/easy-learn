@@ -28,7 +28,7 @@ import type { BranchSummary, ChatSummary, RunStatus } from '@shared/types/chat/s
 import { DomainError } from '@main/domain-error';
 import type { UiEventPublisher } from '@main/contracts/ui-event-publisher';
 import type { ModelConfig } from '@main/contracts/model-config';
-import type { AttachmentService } from '@main/service/attachment-service';
+import type { ImageAttachmentAdapter } from '@main/service/image-attachment-adapter';
 import { SessionRuntime } from '@main/agent/common-agent/session-runtime';
 import type { AgentDefinition } from '@main/agent/common-agent/agent-definition';
 import { createSessionRuntime } from '@main/agent/common-agent/create-session-runtime';
@@ -106,8 +106,8 @@ export interface ChatServiceDeps {
   chatRepo: ChatRepo;
   /** 分支日志：读取、追加与回收。 */
   persistence: SessionPersistence;
-  /** 附件服务：删除分支回收的附件、按 id 读图片字节。 */
-  attachmentService: Pick<AttachmentService, 'deleteAttachments' | 'readImageBase64'>;
+  /** 图片附件适配层：删除分支回收的附件、按 id 读图片字节。 */
+  imageAttachments: Pick<ImageAttachmentAdapter, 'deleteAttachments' | 'readImageBase64'>;
   /** 模型配置来源。 */
   modelConfig: ModelConfig;
   /** 事件出口。 */
@@ -131,8 +131,8 @@ export class ChatService {
   private readonly branchRepo: BranchRepo;
   private readonly chatRepo: ChatRepo;
   private readonly persistence: SessionPersistence;
-  private readonly attachmentService: Pick<
-    AttachmentService,
+  private readonly imageAttachments: Pick<
+    ImageAttachmentAdapter,
     'deleteAttachments' | 'readImageBase64'
   >;
   private readonly modelConfig: ModelConfig;
@@ -153,7 +153,7 @@ export class ChatService {
     this.branchRepo = deps.branchRepo;
     this.chatRepo = deps.chatRepo;
     this.persistence = deps.persistence;
-    this.attachmentService = deps.attachmentService;
+    this.imageAttachments = deps.imageAttachments;
     this.modelConfig = deps.modelConfig;
     this.events = deps.events;
     this.definition = deps.definition;
@@ -285,7 +285,7 @@ export class ChatService {
     const { attachmentIds } = this.persistence.drop(request.branchId);
     this.branchChatIds.delete(request.branchId);
     if (attachmentIds.length > 0) {
-      await this.attachmentService.deleteAttachments(attachmentIds);
+      await this.imageAttachments.deleteAttachments(attachmentIds);
     }
 
     if (!branch?.chatId) return;
@@ -297,7 +297,7 @@ export class ChatService {
         const { attachmentIds } = this.persistence.drop(temp.id);
         this.branchChatIds.delete(temp.id);
         if (attachmentIds.length > 0) {
-          await this.attachmentService.deleteAttachments(attachmentIds);
+          await this.imageAttachments.deleteAttachments(attachmentIds);
         }
       }
       this.chatRepo.delete(branch.chatId);
@@ -681,7 +681,7 @@ export class ChatService {
       modelRuntime: this.modelRuntime,
       branchId,
       persistence: this.persistence,
-      readAttachment: id => this.attachmentService.readImageBase64(id),
+      readAttachment: id => this.imageAttachments.readImageBase64(id),
     });
     runtime.subscribe(event => this.emitEvent(branchId, event));
     return runtime;

@@ -4,16 +4,14 @@ import { pathToFileURL } from 'node:url';
 import { log } from '@main/logging';
 import mime from 'mime-types';
 import { isInsideDir } from '@main/utils/attachment-util';
-import type { AttachmentService } from '@main/service/attachment-service';
+import type { AttachmentService } from '@main/service/attachment/attachment-service';
 
 /** 注册 app:// 协议所需的路径与附件能力。 */
 export interface AppProtocolDeps {
   /** 数据根目录，普通路径寻址以它为界。 */
   dataDir: string;
-  /** 附件目录，附件寻址的越权校验以它为界。 */
-  attachmentDir: string;
-  /** 按 id 查附件记录。 */
-  attachmentService: AttachmentService;
+  /** 按附件 id 读取内容。 */
+  attachmentService: Pick<AttachmentService, 'read'>;
   /** 资料库目录，`/doc` 寻址的越权校验以它为界。 */
   libraryDir: string;
   /** 按资源 id 解析库内源文件相对 data 目录的路径；不是文件时返回 null。 */
@@ -26,7 +24,7 @@ export interface AppProtocolDeps {
  * URL 格式：app:///{relativePath}，relativePath 是相对于注入的 dataDir 的路径
  * 仅 dataDir 内部的文件可被访问，使用 path.relative 校验防越权
  *
- * 附件寻址：app://attachment-resource/<attachmentId>，按 id 查附件表定位文件。
+ * 附件寻址：app://attachment-resource/<attachmentId>，由附件服务按 id 读取内容。
  *
  * 注册时机：
  * - registerAppProtocolPrivileges 必须在 app.ready 之前执行（声明 scheme 的 privileged 属性）
@@ -83,31 +81,17 @@ async function handleResourceRequest(resourceId: string, deps: AppProtocolDeps):
   }
 }
 
-/** 处理附件寻址：按 id 查附件表拿路径与 MIME，再读文件返回 */
+/** 处理附件寻址：把附件 id 交给服务，以读取结果构造响应。 */
 async function handleAttachmentRequest(
   attachmentId: string,
   deps: AppProtocolDeps
 ): Promise<Response> {
-  const row = deps.attachmentService.getAttachment(attachmentId);
-  if (!row) {
-    return new Response('Not Found', { status: 404 });
-  }
-
-  const target = path.resolve(deps.dataDir, row.path);
-  if (!isInsideDir(deps.attachmentDir, target)) {
-    log.warn('[app://] blocked (invalid attachment path):', attachmentId, '->', target);
-    return new Response('Forbidden', { status: 403 });
-  }
-
   try {
-    const fileResp = await net.fetch(pathToFileURL(target).href);
-    if (fileResp.status === 404) {
-      return new Response('Not Found', { status: 404 });
-    }
-    return new Response(fileResp.body, {
-      status: fileResp.status,
-      statusText: fileResp.statusText,
-      headers: { 'Content-Type': row.mimeType },
+    const attachment = deps.attachmentService.read(attachmentId);
+    if (!attachment) return new Response('Not Found', { status: 404 });
+    return new Response(new Uint8Array(attachment.bytes), {
+      status: 200,
+      headers: { 'Content-Type': attachment.mimeType },
     });
   } catch (e) {
     log.error('[app://] attachment request error:', attachmentId, e);

@@ -16,7 +16,7 @@ import { log } from '@main/logging';
 import type { ResourceEntity } from '@main/contracts/resource';
 import type { ResourceRepo } from '@main/contracts/resource-repo';
 import type { ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
-import type { AttachmentService } from '@main/service/attachment-service';
+import type { ImageAttachmentAdapter } from '@main/service/image-attachment-adapter';
 import { ocrBlocksToText } from '@main/service/etl/ocr/result';
 import { readPdfInfo } from '@main/service/content/pdf/inspect';
 import { readPdfOutline } from '@main/service/content/pdf/outline';
@@ -107,8 +107,8 @@ export interface ResourceReaderServiceDeps {
   resourceRepo: ResourceRepo;
   /** OCR 页块仓储，用于读取 PDF 的 OCR 文字。 */
   ocrPageRepo: ResourceOcrPageRepo;
-  /** 附件服务，页面图登记到它。 */
-  attachmentService: AttachmentService;
+  /** 图片附件适配层，页面图交由它登记。 */
+  imageAttachments: ImageAttachmentAdapter;
 }
 
 /**
@@ -121,13 +121,13 @@ export class ResourceReaderService {
   private readonly paths: Paths;
   private readonly resourceRepo: ResourceRepo;
   private readonly ocrPageRepo: ResourceOcrPageRepo;
-  private readonly attachmentService: AttachmentService;
+  private readonly imageAttachments: ImageAttachmentAdapter;
 
   constructor(deps: ResourceReaderServiceDeps) {
     this.paths = deps.paths;
     this.resourceRepo = deps.resourceRepo;
     this.ocrPageRepo = deps.ocrPageRepo;
-    this.attachmentService = deps.attachmentService;
+    this.imageAttachments = deps.imageAttachments;
   }
 
   /**
@@ -262,9 +262,7 @@ export class ResourceReaderService {
     }
 
     const rendered = await renderPdfPagePng(this.resolveBlob(resource), page);
-    const [image] = await this.attachmentService.storeImages([
-      { bytes: rendered.png, mimeType: 'image/png' },
-    ]);
+    const [image] = await this.imageAttachments.storeImages([{ bytes: rendered.png }]);
     if (!image) throw new DomainError('页面图写入附件失败');
 
     return {

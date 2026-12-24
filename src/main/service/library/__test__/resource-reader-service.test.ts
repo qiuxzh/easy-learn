@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ResourceEntity } from '@main/contracts/resource';
 import type { ResourceOcrPage } from '@main/contracts/resource-ocr';
-import type { AttachmentService } from '@main/service/attachment-service';
+import type { ImageAttachmentAdapter } from '@main/service/image-attachment-adapter';
 import type { Paths } from '@main/paths';
 import {
   PDF_DOC_META,
@@ -30,14 +30,14 @@ function createService(
   const entities = [...createEntities(), ...extraEntities];
   const docMeta = new Map<string, string>([['pdf1', PDF_DOC_META]]);
   const repo = createRepo(entities, docMeta);
-  const attachmentService = { storeImages: async () => [] } as unknown as AttachmentService;
+  const imageAttachments = { storeImages: async () => [] } as unknown as ImageAttachmentAdapter;
 
   return {
     service: new ResourceReaderService({
       paths,
       resourceRepo: repo,
       ocrPageRepo: createOcrRepo(ocrPages),
-      attachmentService,
+      imageAttachments,
     }),
     docMeta,
   };

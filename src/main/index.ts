@@ -60,7 +60,6 @@ function startApplication(): App {
   const app = bootstrap({ paths });
   registerAppProtocol({
     dataDir: paths.dataDir,
-    attachmentDir: paths.attachmentDir,
     attachmentService: app.services.attachmentService,
     libraryDir: paths.libraryDir,
     resolveResourceBlob: id => app.services.libraryService.resolveResourceBlob(id),

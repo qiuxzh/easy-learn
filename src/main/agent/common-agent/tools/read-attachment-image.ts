@@ -1,15 +1,15 @@
 import { Type } from 'typebox';
-import type { AttachmentService } from '@main/service/attachment-service';
+import type { ImageAttachmentAdapter } from '@main/service/image-attachment-adapter';
 import { defineSessionTool, SessionTool } from '../agent-definition';
 
 const readAttachmentImageSchema = Type.Object({
   attachmentId: Type.String({ description: '要查看的图片附件 id' }),
 });
 
-/** 按附件 id 读取图片，拷贝出一份新附件交给模型查看 */
+/** 按附件 id 查看图片，为工具结果登记一条引用同一内容的新附件 */
 export function createReadAttachmentImageTool(options: {
-  /** 附件服务，用于拷贝图片 */
-  attachment: AttachmentService;
+  /** 图片附件适配层，用于登记新的图片引用 */
+  imageAttachments: ImageAttachmentAdapter;
 }): SessionTool<typeof readAttachmentImageSchema, undefined> {
   return defineSessionTool({
     name: 'read_attachment_image',
@@ -22,7 +22,7 @@ export function createReadAttachmentImageTool(options: {
         throw new Error('操作已取消');
       }
 
-      const stored = await options.attachment.copyAttachment(params.attachmentId);
+      const stored = await options.imageAttachments.copyAttachment(params.attachmentId);
       return {
         content: [
           { type: 'text' as const, text: `成功读取图片：${stored.attachmentId}` },

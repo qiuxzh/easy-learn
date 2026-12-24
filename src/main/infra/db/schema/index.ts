@@ -4,7 +4,13 @@ import {
   resourceParentIndexSQL,
   resourceParentNameIndexSQL,
 } from './resource';
-import { attachmentTable, attachmentSQL } from './attachment';
+import {
+  attachmentTable,
+  attachmentSQL,
+  attachmentBlobIndexSQL,
+  blobSQL,
+  blobTable,
+} from './attachment';
 import {
   cardGroupTable,
   cardGroupSQL,
@@ -65,6 +71,7 @@ export {
   sessionBranchTable,
   sessionEventTable,
   embedIndexTable,
+  blobTable,
   attachmentTable,
   resourceTable,
   taskTable,
@@ -77,7 +84,7 @@ export {
   questionRelationTable,
 };
 export type { ResourceRow, InsertResourceRow } from './resource';
-export type { AttachmentRow, InsertAttachmentRow } from './attachment';
+export type { AttachmentRow, InsertAttachmentRow, BlobRow, InsertBlobRow } from './attachment';
 export type { CardGroupRow, CardRow, InsertCardGroupRow, InsertCardRow } from './flashcard';
 export type { ChatRow, InsertChatRow } from './chat';
 export type { SessionBranchRow, InsertSessionBranchRow } from './session-branch';
@@ -102,7 +109,9 @@ export type {
 } from './question-bank';
 
 export const tableSQLs = [
+  blobSQL,
   attachmentSQL,
+  attachmentBlobIndexSQL,
   cardGroupSQL,
   cardSQL,
   cardGroupIdIndexSQL,
