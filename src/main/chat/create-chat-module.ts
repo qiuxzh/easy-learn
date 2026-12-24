@@ -1,7 +1,7 @@
 import type { Repos } from '@main/infra/repo/repos';
 import type { UiEventPublisher } from '@main/contracts/ui-event-publisher';
 import type { ModelConfig } from '@main/contracts/model-config';
-import type { AttachmentService } from '@main/service/attachment-service';
+import type { ImageAttachmentAdapter } from '@main/service/image-attachment-adapter';
 import type { LibraryService } from '@main/service/library/library-service';
 import type { ResourceReaderService } from '@main/service/library/resource-reader-service';
 import type { ResourceRetrievalService } from '@main/service/library/resource-retrieval-service';
@@ -26,8 +26,8 @@ export interface ChatModule {
 export interface ChatModuleDeps {
   /** 全应用仓储集合。 */
   repos: Repos;
-  /** 附件服务。 */
-  attachmentService: AttachmentService;
+  /** 图片附件适配层。 */
+  imageAttachments: ImageAttachmentAdapter;
   /** 资料列表服务。 */
   libraryService: LibraryService;
   /** 资料读取服务。 */
@@ -69,7 +69,7 @@ export function createChatModule(deps: ChatModuleDeps): ChatModule {
     branchRepo: deps.repos.branchRepo,
     chatRepo: deps.repos.chatRepo,
     persistence,
-    attachmentService: deps.attachmentService,
+    imageAttachments: deps.imageAttachments,
     modelConfig: deps.modelConfig,
     events: deps.events,
     definition,

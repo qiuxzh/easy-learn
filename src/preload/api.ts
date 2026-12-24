@@ -64,13 +64,22 @@ import type {
   CreateQuestionRequest,
   CreateQuestionSetRequest,
   DeleteQuestionRequest,
+  DeleteQuestionSetRequest,
+  DeleteSimilarQuestionRequest,
+  QuestionSetDeleteResult,
   QuestionDeleteResult,
+  QuestionGraphResult,
+  SaveSimilarQuestionRequest,
+  SimilarQuestionMutationResult,
+  SimilarQuestionsResult,
   QuestionListResult,
   QuestionResult,
   QuestionSetListResult,
   QuestionSetResult,
   QuestionTagListResult,
   SetQuestionStarredRequest,
+  UpdateQuestionRequest,
+  UpdateQuestionSetRequest,
 } from '@shared/api/question-bank-api';
 import { ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IpcChannel } from '@shared/ipc-channels';
@@ -257,6 +266,13 @@ export const api = {
       ipcRenderer.invoke(IpcChannel.QuestionBank_ListSets) as Promise<QuestionSetListResult>,
     createSet: (request: CreateQuestionSetRequest) =>
       ipcRenderer.invoke(IpcChannel.QuestionBank_CreateSet, request) as Promise<QuestionSetResult>,
+    updateSet: (request: UpdateQuestionSetRequest) =>
+      ipcRenderer.invoke(IpcChannel.QuestionBank_UpdateSet, request) as Promise<QuestionSetResult>,
+    deleteSet: (request: DeleteQuestionSetRequest) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_DeleteSet,
+        request
+      ) as Promise<QuestionSetDeleteResult>,
     listQuestions: (setId: string) =>
       ipcRenderer.invoke(
         IpcChannel.QuestionBank_ListQuestions,
@@ -267,6 +283,11 @@ export const api = {
     createQuestion: (request: CreateQuestionRequest) =>
       ipcRenderer.invoke(
         IpcChannel.QuestionBank_CreateQuestion,
+        request
+      ) as Promise<QuestionResult>,
+    updateQuestion: (request: UpdateQuestionRequest) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_UpdateQuestion,
         request
       ) as Promise<QuestionResult>,
     listTags: (setId: string) =>
@@ -281,6 +302,26 @@ export const api = {
         IpcChannel.QuestionBank_DeleteQuestion,
         request
       ) as Promise<QuestionDeleteResult>,
+    getSimilarQuestions: (questionId: string) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_GetSimilarQuestions,
+        questionId
+      ) as Promise<SimilarQuestionsResult>,
+    getQuestionGraph: (setId: string) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_GetQuestionGraph,
+        setId
+      ) as Promise<QuestionGraphResult>,
+    saveSimilarQuestion: (request: SaveSimilarQuestionRequest) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_SaveSimilarQuestion,
+        request
+      ) as Promise<SimilarQuestionMutationResult>,
+    deleteSimilarQuestion: (request: DeleteSimilarQuestionRequest) =>
+      ipcRenderer.invoke(
+        IpcChannel.QuestionBank_DeleteSimilarQuestion,
+        request
+      ) as Promise<SimilarQuestionMutationResult>,
   },
 
   // 闪卡

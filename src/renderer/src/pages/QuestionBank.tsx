@@ -7,10 +7,12 @@ import type {
   QuestionSetSummaryDto,
 } from '@shared/api/question-bank-api';
 import { Button } from '@/components/ui/button';
-import { CreateQuestionSetDialog } from '@/components/question-bank/CreateQuestionSetDialog';
+import { QuestionSetEditorDialog } from '@/components/question-bank/QuestionSetEditorDialog';
 import { QuestionDeleteDialog } from '@/components/question-bank/QuestionDeleteDialog';
+import { QuestionSetDeleteDialog } from '@/components/question-bank/QuestionSetDeleteDialog';
 import { QuestionEditorDialog } from '@/components/question-bank/QuestionEditorDialog';
 import { QuestionGrid } from '@/components/question-bank/QuestionGrid';
+import { QuestionGraphView } from '@/components/question-bank/QuestionGraphView';
 import { QuestionSetSidebar } from '@/components/question-bank/QuestionSetSidebar';
 import { QuestionSplitView } from '@/components/question-bank/QuestionSplitView';
 import {
@@ -41,16 +43,21 @@ export function QuestionBank() {
   const [questionsError, setQuestionsError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [filters, setFilters] = useState<QuestionFilters>({ ...EMPTY_QUESTION_FILTERS });
-  const [view, setView] = useState<'grid' | 'detail'>('grid');
+  const [view, setView] = useState<'grid' | 'detail' | 'graph'>('grid');
+  const [graphReturnView, setGraphReturnView] = useState<'grid' | 'detail'>('grid');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const [createSetOpen, setCreateSetOpen] = useState(false);
+  const [editingSet, setEditingSet] = useState<QuestionSetSummaryDto | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editingQuestion, setEditingQuestion] = useState<QuestionDto | null>(null);
   const [sourceNames, setSourceNames] = useState<Record<string, string>>({});
   const [starPendingId, setStarPendingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<QuestionDto | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteSetTarget, setDeleteSetTarget] = useState<QuestionSetSummaryDto | null>(null);
+  const [deletingSet, setDeletingSet] = useState(false);
 
   const loadSets = useCallback(async (): Promise<void> => {
     setSetsLoading(true);
@@ -118,7 +125,9 @@ export function QuestionBank() {
   }, [activeSetId, reloadNonce]);
 
   useEffect(() => {
-    const ids = [...new Set(questions.flatMap(question => question.sources.map(source => source.resourceId)))];
+    const ids = [
+      ...new Set(questions.flatMap(question => question.sources.map(source => source.resourceId))),
+    ];
     if (ids.length === 0) return;
     let cancelled = false;
     void Promise.all(
@@ -141,7 +150,10 @@ export function QuestionBank() {
 
   const activeSet = sets.find(set => set.id === activeSetId) ?? null;
   const tagTree = useMemo(() => buildTagTree(questions), [questions]);
-  const filteredQuestions = useMemo(() => filterQuestions(questions, filters), [questions, filters]);
+  const filteredQuestions = useMemo(
+    () => filterQuestions(questions, filters),
+    [questions, filters]
+  );
   const selectedQuestion = filteredQuestions.find(question => question.id === selectedId) ?? null;
 
   function toggleSidebar(): void {
@@ -165,7 +177,7 @@ export function QuestionBank() {
 
   function selectSet(setId: string): void {
     if (setId === activeSetId) {
-      if (view === 'detail') {
+      if (view !== 'grid') {
         setView('grid');
         setRevealedId(null);
       }
@@ -187,9 +199,70 @@ export function QuestionBank() {
     toast.success('题目集已创建');
   }
 
+  function handleSetUpdated(updatedSet: QuestionSetDto): void {
+    setSets(previous =>
+      previous.map(set => (set.id === updatedSet.id ? { ...set, ...updatedSet } : set))
+    );
+    toast.success('题目集已更新');
+  }
+
+  function requestDeleteSet(set: QuestionSetSummaryDto): void {
+    if (set.questionCount > 0) {
+      toast.error('题目集内还有题目，请先清空题目。');
+      return;
+    }
+    if (!deletingSet) setDeleteSetTarget(set);
+  }
+
+  async function handleConfirmDeleteSet(): Promise<void> {
+    if (!deleteSetTarget || deletingSet) return;
+    setDeletingSet(true);
+    try {
+      const result = await window.api.questionBank.deleteSet({ id: deleteSetTarget.id });
+      if (!result.success) {
+        toast.error(result.error ?? '删除题目集失败');
+        return;
+      }
+      const deleted = deleteSetTarget;
+      const remaining = sets.filter(set => set.id !== deleted.id);
+      setSets(remaining);
+      if (activeSetId === deleted.id) {
+        setActiveSetId(remaining[0]?.id ?? null);
+        setQuestions([]);
+        setQuestionsLoading(true);
+        resetViewState();
+      }
+      setDeleteSetTarget(null);
+      toast.success('题目集已删除');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '删除题目集失败');
+    } finally {
+      setDeletingSet(false);
+    }
+  }
+
   function openQuestion(questionId: string): void {
     setSelectedId(questionId);
     setRevealedId(null);
+    setView('detail');
+  }
+
+  function openGraph(from: 'grid' | 'detail'): void {
+    setGraphReturnView(from);
+    setView('graph');
+  }
+
+  function handleBackFromGraph(): void {
+    setView(graphReturnView);
+  }
+
+  function handleOpenQuestionFromGraph(questionId: string): void {
+    if (!questions.some(question => question.id === questionId)) return;
+    if (!filteredQuestions.some(question => question.id === questionId)) {
+      setFilters({ ...EMPTY_QUESTION_FILTERS });
+    }
+    if (questionId !== selectedId) setRevealedId(null);
+    setSelectedId(questionId);
     setView('detail');
   }
 
@@ -207,6 +280,16 @@ export function QuestionBank() {
 
   function clearFilters(): void {
     updateFilters({ ...EMPTY_QUESTION_FILTERS });
+  }
+
+  function openCreateQuestionEditor(): void {
+    setEditingQuestion(null);
+    setEditorOpen(true);
+  }
+
+  function openEditQuestionEditor(question: QuestionDto): void {
+    setEditingQuestion(question);
+    setEditorOpen(true);
   }
 
   function handleQuestionCreated(question: QuestionDto): void {
@@ -236,7 +319,37 @@ export function QuestionBank() {
     toast.success(`题目已保存到「${setName}」`);
   }
 
+  function handleQuestionUpdated(question: QuestionDto): void {
+    const nextQuestions = questions.map(item => (item.id === question.id ? question : item));
+    setQuestions(nextQuestions);
+    if (view === 'detail' && selectedId === question.id) {
+      const nextFiltered = filterQuestions(nextQuestions, filters);
+      if (!nextFiltered.some(item => item.id === question.id)) {
+        setSelectedId(nextFiltered[0]?.id ?? null);
+        setRevealedId(null);
+      }
+    }
+    toast.success('题目已更新');
+  }
+
+  function handleQuestionEditorSaved(question: QuestionDto): void {
+    if (editingQuestion) {
+      handleQuestionUpdated(question);
+      return;
+    }
+    handleQuestionCreated(question);
+  }
+
   function handleSelectQuestion(questionId: string): void {
+    if (questionId !== selectedId) setRevealedId(null);
+    setSelectedId(questionId);
+  }
+
+  function handleViewSimilarQuestion(questionId: string): void {
+    if (!questions.some(question => question.id === questionId)) return;
+    if (!filteredQuestions.some(question => question.id === questionId)) {
+      setFilters({ ...EMPTY_QUESTION_FILTERS });
+    }
     if (questionId !== selectedId) setRevealedId(null);
     setSelectedId(questionId);
   }
@@ -352,6 +465,16 @@ export function QuestionBank() {
         </Button>
       </div>
     );
+  } else if (view === 'graph') {
+    workspaceContent = (
+      <QuestionGraphView
+        setId={activeSet.id}
+        setName={activeSet.name}
+        initialSelectedId={graphReturnView === 'detail' ? selectedId : null}
+        onBack={handleBackFromGraph}
+        onOpenQuestion={handleOpenQuestionFromGraph}
+      />
+    );
   } else if (view === 'grid') {
     workspaceContent = (
       <QuestionGrid
@@ -368,8 +491,10 @@ export function QuestionBank() {
         onClearFilters={clearFilters}
         onOpenQuestion={openQuestion}
         onToggleStar={question => void handleToggleStar(question)}
+        onEditQuestion={openEditQuestionEditor}
         onDeleteQuestion={requestDeleteQuestion}
-        onCreateQuestion={() => setEditorOpen(true)}
+        onCreateQuestion={openCreateQuestionEditor}
+        onOpenGraph={() => openGraph('grid')}
         onRetry={() => setReloadNonce(previous => previous + 1)}
       />
     );
@@ -378,6 +503,7 @@ export function QuestionBank() {
       <QuestionSplitView
         set={activeSet}
         questions={filteredQuestions}
+        allQuestions={questions}
         selectedQuestion={selectedQuestion}
         revealed={revealedId === selectedQuestion?.id}
         tagTree={tagTree}
@@ -388,11 +514,14 @@ export function QuestionBank() {
         onFiltersChange={updateFilters}
         onClearFilters={clearFilters}
         onSelectQuestion={handleSelectQuestion}
+        onViewQuestion={handleViewSimilarQuestion}
         onToggleStar={question => void handleToggleStar(question)}
+        onEditQuestion={openEditQuestionEditor}
         onDeleteQuestion={requestDeleteQuestion}
         onToggleAnswer={handleToggleAnswer}
         onBack={handleBack}
-        onCreateQuestion={() => setEditorOpen(true)}
+        onCreateQuestion={openCreateQuestionEditor}
+        onOpenGraph={() => openGraph('detail')}
       />
     );
   }
@@ -406,14 +535,22 @@ export function QuestionBank() {
         loading={setsLoading}
         onSelect={selectSet}
         onCreate={() => setCreateSetOpen(true)}
+        onEdit={setEditingSet}
+        onDelete={requestDeleteSet}
         onToggleCollapse={toggleSidebar}
       />
       {workspaceContent}
       {createSetOpen && (
-        <CreateQuestionSetDialog
+        <QuestionSetEditorDialog open onOpenChange={setCreateSetOpen} onSaved={handleSetCreated} />
+      )}
+      {editingSet && (
+        <QuestionSetEditorDialog
           open
-          onOpenChange={setCreateSetOpen}
-          onCreated={handleSetCreated}
+          set={editingSet}
+          onOpenChange={nextOpen => {
+            if (!nextOpen) setEditingSet(null);
+          }}
+          onSaved={handleSetUpdated}
         />
       )}
       {editorOpen && (
@@ -421,10 +558,22 @@ export function QuestionBank() {
           open
           sets={sets}
           defaultSetId={activeSetId}
-          onOpenChange={setEditorOpen}
-          onCreated={handleQuestionCreated}
+          question={editingQuestion}
+          onOpenChange={nextOpen => {
+            setEditorOpen(nextOpen);
+            if (!nextOpen) setEditingQuestion(null);
+          }}
+          onSaved={handleQuestionEditorSaved}
         />
       )}
+      <QuestionSetDeleteDialog
+        set={deleteSetTarget}
+        deleting={deletingSet}
+        onClose={() => {
+          if (!deletingSet) setDeleteSetTarget(null);
+        }}
+        onConfirm={() => void handleConfirmDeleteSet()}
+      />
       <QuestionDeleteDialog
         question={deleteTarget}
         deleting={deleting}

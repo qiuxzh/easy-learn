@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -12,22 +11,26 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 
-interface CreateQuestionSetDialogProps {
+interface QuestionSetEditorDialogProps {
   open: boolean;
+  /** 传入时编辑该题目集，否则新建。 */
+  set?: QuestionSetDto | null;
   onOpenChange: (open: boolean) => void;
-  onCreated: (set: QuestionSetDto) => void;
+  onSaved: (set: QuestionSetDto) => void;
 }
 
-/** 新建题目集对话框；题目集创建后成为当前题目集。 */
-export function CreateQuestionSetDialog({
+/** 新建或编辑题目集的名称与描述。 */
+export function QuestionSetEditorDialog({
   open,
+  set: existingSet = null,
   onOpenChange,
-  onCreated,
-}: CreateQuestionSetDialogProps) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  onSaved,
+}: QuestionSetEditorDialogProps) {
+  const [name, setName] = useState(existingSet?.name ?? '');
+  const [description, setDescription] = useState(existingSet?.description ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editing = existingSet !== null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -39,18 +42,30 @@ export function CreateQuestionSetDialog({
     setSaving(true);
     setError(null);
     try {
-      const result = await window.api.questionBank.createSet({
-        name,
-        description: description.trim() || undefined,
-      });
+      const result = existingSet
+        ? await window.api.questionBank.updateSet({
+            id: existingSet.id,
+            name,
+            description: description.trim(),
+          })
+        : await window.api.questionBank.createSet({
+            name,
+            description: description.trim() || undefined,
+          });
       if (!result.success || !result.set) {
-        setError(result.error ?? '创建题目集失败。');
+        setError(result.error ?? (editing ? '更新题目集失败。' : '创建题目集失败。'));
         return;
       }
-      onCreated(result.set);
+      onSaved(result.set);
       onOpenChange(false);
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : '创建题目集失败。');
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : editing
+            ? '更新题目集失败。'
+            : '创建题目集失败。'
+      );
     } finally {
       setSaving(false);
     }
@@ -72,8 +87,7 @@ export function CreateQuestionSetDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>新建题目集</DialogTitle>
-            <DialogDescription>题目集直接收纳题目；每道题只属于一个题目集。</DialogDescription>
+            <DialogTitle>{editing ? '编辑题目集' : '新建题目集'}</DialogTitle>
           </DialogHeader>
           <div className="flex flex-col gap-1.5 text-sm font-medium">
             <span>名称</span>
@@ -111,7 +125,7 @@ export function CreateQuestionSetDialog({
               取消
             </Button>
             <Button type="submit" disabled={saving}>
-              {saving ? '正在创建…' : '创建题目集'}
+              {saving ? '正在保存…' : editing ? '保存修改' : '创建题目集'}
             </Button>
           </DialogFooter>
         </form>

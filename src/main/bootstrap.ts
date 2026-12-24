@@ -9,13 +9,14 @@ import type { ModelConfig } from './contracts/model-config';
 import type { FlashcardService } from './service/flashcard-service';
 import type { QuestionBankService } from './service/question-bank-service';
 import type { ChatService } from './chat/chat-service';
-import { createAttachmentStore } from './infra/attachment-store';
+import { createBlobStore } from './infra/blob-store';
 import { createRepos } from './infra/repo/repos';
 import { createCardModule } from './service/create-card-module';
 import { createQuestionBankModule } from './service/create-question-bank-module';
 import { createChatModule } from './chat/create-chat-module';
 import { EmbeddingService } from './service/embedding-service';
-import { AttachmentService } from './service/attachment-service';
+import { AttachmentService } from './service/attachment/attachment-service';
+import { ImageAttachmentAdapter } from './service/image-attachment-adapter';
 import { LibraryService } from './service/library/library-service';
 import { LibraryStorage } from './service/library/library-storage';
 import { ResourceReaderService } from './service/library/resource-reader-service';
@@ -45,6 +46,7 @@ export interface AppDeps {
 /** 可供边界层调用的业务服务。 */
 export interface AppServices {
   attachmentService: AttachmentService;
+  imageAttachments: ImageAttachmentAdapter;
   cardService: FlashcardService;
   questionBankService: QuestionBankService;
   embeddingService: EmbeddingService;
@@ -87,7 +89,7 @@ export function bootstrap(deps: AppDeps): App {
   const embeddingConfig = createEmbeddingConfig(configService);
   const modelConfig = deps.modelConfig ?? createModelConfig(configService);
 
-  const attachmentStore = createAttachmentStore(deps.paths);
+  const blobStore = createBlobStore(deps.paths);
   const repos = createRepos(db);
   let processingStatusService: ProcessingStatusService;
   const resourceRetrievalService = new ResourceRetrievalService({
@@ -95,13 +97,14 @@ export function bootstrap(deps: AppDeps): App {
   });
   const attachmentService = new AttachmentService({
     attachmentRepo: repos.attachmentRepo,
-    store: attachmentStore,
+    blobStore,
   });
+  const imageAttachments = new ImageAttachmentAdapter(attachmentService);
   const resourceReaderService = new ResourceReaderService({
     paths: deps.paths,
     resourceRepo: repos.resourceRepo,
     ocrPageRepo: repos.resourceOcrPageRepo,
-    attachmentService,
+    imageAttachments,
   });
 
   const libraryOcrTask = createLibraryOcrTask({
@@ -111,7 +114,7 @@ export function bootstrap(deps: AppDeps): App {
     resourceRepo: repos.resourceRepo,
     pageRepo: repos.resourceOcrPageRepo,
     chunkRepo: repos.resourceChunkRepo,
-    attachmentService,
+    imageAttachments,
     onChunksReplaced: resourceId => {
       resourceRetrievalService.invalidate(resourceId);
       processingStatusService.refreshChunk(resourceId);
@@ -199,7 +202,7 @@ export function bootstrap(deps: AppDeps): App {
   const questionBankModule = createQuestionBankModule({ repos });
   const chatModule = createChatModule({
     repos,
-    attachmentService,
+    imageAttachments,
     libraryService,
     resourceReaderService,
     resourceRetrievalService,
@@ -214,6 +217,7 @@ export function bootstrap(deps: AppDeps): App {
     events,
     services: {
       attachmentService,
+      imageAttachments,
       cardService: cardModule.cardService,
       questionBankService: questionBankModule.questionBankService,
       embeddingService: new EmbeddingService(),

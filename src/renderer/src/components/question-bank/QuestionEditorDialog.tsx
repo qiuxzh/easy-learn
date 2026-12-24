@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -54,8 +53,10 @@ interface QuestionEditorDialogProps {
   open: boolean;
   sets: QuestionSetSummaryDto[];
   defaultSetId: string | null;
+  /** 传入时编辑该题目；不传时新建题目。 */
+  question?: QuestionDto | null;
   onOpenChange: (open: boolean) => void;
-  onCreated: (question: QuestionDto) => void;
+  onSaved: (question: QuestionDto) => void;
 }
 
 function initialOptions(): QuestionChoiceOptionDto[] {
@@ -64,6 +65,70 @@ function initialOptions(): QuestionChoiceOptionDto[] {
     text: '',
     correct: false,
   }));
+}
+
+interface QuestionEditorInitialValues {
+  setId: string;
+  type: QuestionTypeDto;
+  stem: string;
+  explanation: string;
+  tags: string;
+  difficulty: QuestionDifficultyDto | 'none';
+  starred: boolean;
+  options: QuestionChoiceOptionDto[];
+  answerBool: boolean;
+  blanksText: string;
+  referenceAnswer: string;
+  sourceId: string;
+  sourceLocator: string;
+}
+
+function initialEditorValues(
+  question: QuestionDto | null | undefined,
+  sets: QuestionSetSummaryDto[],
+  defaultSetId: string | null
+): QuestionEditorInitialValues {
+  let options = initialOptions();
+  let answerBool = true;
+  let blanksText = '';
+  let referenceAnswer = '';
+  if (question) {
+    switch (question.type) {
+      case 'single_choice':
+      case 'multiple_choice':
+        options = question.payload.options.map(option => ({ ...option }));
+        break;
+      case 'true_false':
+        answerBool = question.payload.answerBool;
+        break;
+      case 'fill_blank':
+        blanksText = question.payload.blanks.join('\n');
+        break;
+      case 'short_answer':
+        referenceAnswer = question.payload.referenceAnswer;
+        break;
+    }
+  }
+  const firstSource = question?.sources[0];
+  return {
+    setId: question
+      ? question.setId
+      : defaultSetId && sets.some(set => set.id === defaultSetId)
+        ? defaultSetId
+        : (sets[0]?.id ?? ''),
+    type: question?.type ?? 'single_choice',
+    stem: question?.stem ?? '',
+    explanation: question?.explanation ?? '',
+    tags: question?.tags.join(', ') ?? '',
+    difficulty: question?.difficulty ?? 'none',
+    starred: question?.starred ?? false,
+    options,
+    answerBool,
+    blanksText,
+    referenceAnswer,
+    sourceId: firstSource?.resourceId ?? 'none',
+    sourceLocator: firstSource?.locator ?? '',
+  };
 }
 
 async function listLibraryFiles(): Promise<SourceResource[]> {
@@ -82,31 +147,29 @@ async function listLibraryFiles(): Promise<SourceResource[]> {
   return files;
 }
 
-/** 手动录入题目对话框：按题型构造 payload，成功后交给父组件刷新题目集。 */
+/** 新建或编辑题目对话框：按题型构造 payload，成功后交给父组件更新题目列表。 */
 export function QuestionEditorDialog({
   open,
   sets,
   defaultSetId,
+  question = null,
   onOpenChange,
-  onCreated,
+  onSaved,
 }: QuestionEditorDialogProps) {
-  const [setId, setSetId] = useState(() =>
-    defaultSetId && sets.some(set => set.id === defaultSetId)
-      ? defaultSetId
-      : (sets[0]?.id ?? '')
-  );
-  const [type, setType] = useState<QuestionTypeDto>('single_choice');
-  const [stem, setStem] = useState('');
-  const [explanation, setExplanation] = useState('');
-  const [tags, setTags] = useState('');
-  const [difficulty, setDifficulty] = useState<QuestionDifficultyDto | 'none'>('none');
-  const [starred, setStarred] = useState(false);
-  const [options, setOptions] = useState(initialOptions);
-  const [answerBool, setAnswerBool] = useState(true);
-  const [blanksText, setBlanksText] = useState('');
-  const [referenceAnswer, setReferenceAnswer] = useState('');
-  const [sourceId, setSourceId] = useState('none');
-  const [sourceLocator, setSourceLocator] = useState('');
+  const initial = initialEditorValues(question, sets, defaultSetId);
+  const [setId, setSetId] = useState(initial.setId);
+  const [type, setType] = useState<QuestionTypeDto>(initial.type);
+  const [stem, setStem] = useState(initial.stem);
+  const [explanation, setExplanation] = useState(initial.explanation);
+  const [tags, setTags] = useState(initial.tags);
+  const [difficulty, setDifficulty] = useState<QuestionDifficultyDto | 'none'>(initial.difficulty);
+  const [starred, setStarred] = useState(initial.starred);
+  const [options, setOptions] = useState<QuestionChoiceOptionDto[]>(initial.options);
+  const [answerBool, setAnswerBool] = useState(initial.answerBool);
+  const [blanksText, setBlanksText] = useState(initial.blanksText);
+  const [referenceAnswer, setReferenceAnswer] = useState(initial.referenceAnswer);
+  const [sourceId, setSourceId] = useState(initial.sourceId);
+  const [sourceLocator, setSourceLocator] = useState(initial.sourceLocator);
   const [sourceResources, setSourceResources] = useState<SourceResource[]>([]);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -182,7 +245,15 @@ export function QuestionEditorDialog({
       difficulty: difficulty === 'none' ? null : difficulty,
       starred,
       tags: parseTagInput(tags),
-      sources: sourceId !== 'none' ? [{ resourceId: sourceId, ...(sourceLocator.trim() ? { locator: sourceLocator.trim() } : {}) }] : [],
+      sources:
+        sourceId !== 'none'
+          ? [
+              {
+                resourceId: sourceId,
+                ...(sourceLocator.trim() ? { locator: sourceLocator.trim() } : {}),
+              },
+            ]
+          : [],
     };
     let request: CreateQuestionRequest;
     switch (type) {
@@ -212,12 +283,14 @@ export function QuestionEditorDialog({
 
     setSaving(true);
     try {
-      const result = await window.api.questionBank.createQuestion(request);
+      const result = question
+        ? await window.api.questionBank.updateQuestion({ ...request, id: question.id })
+        : await window.api.questionBank.createQuestion(request);
       if (!result.success || !result.question) {
         setSubmitError(result.error ?? '保存题目失败');
         return;
       }
-      onCreated(result.question);
+      onSaved(result.question);
       onOpenChange(false);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : '保存题目失败');
@@ -242,10 +315,7 @@ export function QuestionEditorDialog({
           }}
         >
           <DialogHeader className="shrink-0 border-b border-stroke-2 px-6 pt-5 pr-14 pb-4">
-            <DialogTitle>手动录入题目</DialogTitle>
-            <DialogDescription>
-              题目归属于一个题目集；保存后可直接查看题面并选择是否核对答案。
-            </DialogDescription>
+            <DialogTitle>{question ? '编辑题目' : '手动录入题目'}</DialogTitle>
           </DialogHeader>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 [scrollbar-gutter:stable]">
@@ -253,7 +323,7 @@ export function QuestionEditorDialog({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5 text-sm font-medium">
                   所属题目集
-                  <Select value={setId} onValueChange={setSetId}>
+                  <Select value={setId} onValueChange={setSetId} disabled={question !== null}>
                     <SelectTrigger className="w-full" aria-label="所属题目集">
                       <SelectValue placeholder="选择题目集" />
                     </SelectTrigger>
@@ -334,7 +404,11 @@ export function QuestionEditorDialog({
                         variant={option.correct ? 'solid' : 'outline'}
                         size="md"
                         className="w-20 shrink-0"
-                        aria-label={option.correct ? `取消选项 ${option.key} 的正确答案` : `将选项 ${option.key} 设为正确答案`}
+                        aria-label={
+                          option.correct
+                            ? `取消选项 ${option.key} 的正确答案`
+                            : `将选项 ${option.key} 设为正确答案`
+                        }
                         aria-pressed={option.correct}
                         title={option.correct ? '正确答案' : '设为正确答案'}
                         onClick={() => markCorrect(index)}
@@ -412,9 +486,7 @@ export function QuestionEditorDialog({
 
               <div className="flex flex-col gap-1.5 text-sm font-medium">
                 解析
-                <span className="text-xs font-normal text-ink-tertiary">
-                  可选，支持 Markdown
-                </span>
+                <span className="text-xs font-normal text-ink-tertiary">可选，支持 Markdown</span>
                 <Textarea
                   value={explanation}
                   onChange={event => setExplanation(event.target.value)}
@@ -522,7 +594,7 @@ export function QuestionEditorDialog({
                 取消
               </Button>
               <Button type="submit" disabled={saving || !setId}>
-                {saving ? '正在保存…' : '保存题目'}
+                {saving ? '正在保存…' : question ? '保存修改' : '保存题目'}
               </Button>
             </div>
           </DialogFooter>

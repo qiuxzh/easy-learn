@@ -2,7 +2,12 @@ import type {
   CreateQuestionRequest,
   CreateQuestionSetRequest,
   DeleteQuestionRequest,
+  DeleteQuestionSetRequest,
+  DeleteSimilarQuestionRequest,
   QuestionDto,
+  SaveSimilarQuestionRequest,
+  UpdateQuestionRequest,
+  UpdateQuestionSetRequest,
   QuestionSetDto,
   QuestionSetSummaryDto,
   QuestionTagCountDto,
@@ -45,6 +50,15 @@ export function registerQuestionBankHandlers(questionBankService: QuestionBankSe
     set: toSetDto(questionBankService.createQuestionSet(request)),
   }));
 
+  registerHandler<UpdateQuestionSetRequest>(IpcChannel.QuestionBank_UpdateSet, request => ({
+    set: toSetDto(questionBankService.updateQuestionSet(request)),
+  }));
+
+  registerHandler<DeleteQuestionSetRequest>(IpcChannel.QuestionBank_DeleteSet, request => {
+    questionBankService.deleteQuestionSet(request.id);
+    return {};
+  });
+
   registerHandler<string>(IpcChannel.QuestionBank_ListQuestions, setId => ({
     questions: questionBankService.listQuestions(setId).map(toQuestionDto),
   }));
@@ -57,6 +71,10 @@ export function registerQuestionBankHandlers(questionBankService: QuestionBankSe
     question: toQuestionDto(questionBankService.createQuestion(request)),
   }));
 
+  registerHandler<UpdateQuestionRequest>(IpcChannel.QuestionBank_UpdateQuestion, request => ({
+    question: toQuestionDto(questionBankService.updateQuestion(request)),
+  }));
+
   registerHandler<string>(IpcChannel.QuestionBank_ListTags, setId => ({
     tags: questionBankService.listQuestionSetTags(setId).map(toTagCountDto),
   }));
@@ -64,9 +82,7 @@ export function registerQuestionBankHandlers(questionBankService: QuestionBankSe
   registerHandler<SetQuestionStarredRequest>(
     IpcChannel.QuestionBank_SetQuestionStarred,
     request => ({
-      question: toQuestionDto(
-        questionBankService.setQuestionStarred(request.id, request.starred)
-      ),
+      question: toQuestionDto(questionBankService.setQuestionStarred(request.id, request.starred)),
     })
   );
 
@@ -74,4 +90,29 @@ export function registerQuestionBankHandlers(questionBankService: QuestionBankSe
     questionBankService.deleteQuestion(request.id);
     return {};
   });
+
+  registerHandler<string>(IpcChannel.QuestionBank_GetSimilarQuestions, questionId => {
+    const result = questionBankService.getSimilarQuestions(questionId);
+    return { manual: result.manual, tagSimilar: result.tagSimilar };
+  });
+
+  registerHandler<string>(IpcChannel.QuestionBank_GetQuestionGraph, setId => ({
+    graph: questionBankService.getQuestionGraph(setId),
+  }));
+
+  registerHandler<SaveSimilarQuestionRequest>(
+    IpcChannel.QuestionBank_SaveSimilarQuestion,
+    request => {
+      questionBankService.saveSimilarQuestion(request);
+      return {};
+    }
+  );
+
+  registerHandler<DeleteSimilarQuestionRequest>(
+    IpcChannel.QuestionBank_DeleteSimilarQuestion,
+    request => {
+      questionBankService.deleteSimilarQuestion(request.questionId, request.relatedQuestionId);
+      return {};
+    }
+  );
 }

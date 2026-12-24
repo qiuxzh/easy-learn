@@ -94,6 +94,18 @@ export interface CreateQuestionSetRequest {
   color?: string;
 }
 
+/** 更新题目集请求；描述省略时保持原值。 */
+export interface UpdateQuestionSetRequest {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+/** 删除题目集请求。 */
+export interface DeleteQuestionSetRequest {
+  id: string;
+}
+
 /** 切换星标的请求。 */
 export interface SetQuestionStarredRequest {
   id: string;
@@ -124,6 +136,9 @@ export type CreateQuestionRequest = QuestionCreateBase &
     | { type: 'short_answer'; payload: QuestionShortAnswerPayloadDto }
   );
 
+/** 更新题目请求；`setId` 必须与题目当前题目集一致。 */
+export type UpdateQuestionRequest = CreateQuestionRequest & { id: string };
+
 /** 题目集列表响应。 */
 export interface QuestionSetListResult {
   success: boolean;
@@ -135,6 +150,12 @@ export interface QuestionSetListResult {
 export interface QuestionSetResult {
   success: boolean;
   set?: QuestionSetDto;
+  error?: string;
+}
+
+/** 删除题目集响应。 */
+export interface QuestionSetDeleteResult {
+  success: boolean;
   error?: string;
 }
 
@@ -162,5 +183,77 @@ export interface QuestionDeleteResult {
 export interface QuestionTagListResult {
   success: boolean;
   tags?: QuestionTagCountDto[];
+  error?: string;
+}
+
+/** 当前题的一道手动相似题。 */
+export interface SimilarQuestionRelationDto {
+  questionId: string;
+  reason: string | null;
+  similarityScore: number;
+}
+
+/** 当前题的一道标签类似候选；score 越大越相似。 */
+export interface SimilarQuestionTagCandidateDto {
+  questionId: string;
+  score: number;
+}
+
+/** 相似题列表响应。 */
+export interface SimilarQuestionsResult {
+  success: boolean;
+  manual?: SimilarQuestionRelationDto[];
+  tagSimilar?: SimilarQuestionTagCandidateDto[];
+  error?: string;
+}
+
+/** 保存手动相似题的请求。 */
+export interface SaveSimilarQuestionRequest {
+  questionId: string;
+  relatedQuestionId: string;
+  reason: string | null;
+  similarityScore: number;
+}
+
+/** 删除手动相似题的请求。 */
+export interface DeleteSimilarQuestionRequest {
+  questionId: string;
+  relatedQuestionId: string;
+}
+
+/** 相似题变更的响应。 */
+export interface SimilarQuestionMutationResult {
+  success: boolean;
+  error?: string;
+}
+
+/** 题目图谱中的一个题目节点。 */
+export interface QuestionGraphNodeDto {
+  id: string;
+  stem: string;
+  type: QuestionTypeDto;
+  difficulty: QuestionDifficultyDto | null;
+  tags: string[];
+  starred: boolean;
+}
+
+/** 题目图谱中的一条手动相似关系；方向无关。 */
+export interface QuestionGraphEdgeDto {
+  sourceId: string;
+  targetId: string;
+  reason: string | null;
+  similarityScore: number;
+}
+
+/** 当前题目集的实时图谱；节点为全部题目，边为手动相似关系。 */
+export interface QuestionGraphDto {
+  nodes: QuestionGraphNodeDto[];
+  edges: QuestionGraphEdgeDto[];
+}
+
+/** 题目图谱响应。 */
+export interface QuestionGraphResult {
+  success: boolean;
+  graph?: QuestionGraphDto;
   error?: string;
 }

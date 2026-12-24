@@ -15,7 +15,7 @@ import { registerSettingsHandlers } from './settings-handlers';
  * @param app 装配好的应用实例，由启动流程传入
  */
 export function setupIpcHandlers(app: App): void {
-  registerAttachmentHandlers(app.services.attachmentService);
+  registerAttachmentHandlers(app.services.imageAttachments);
   registerCardHandlers(app.services.cardService);
   registerQuestionBankHandlers(app.services.questionBankService);
   registerLibraryHandlers(app.services.libraryService, app.services.processingStatusService);

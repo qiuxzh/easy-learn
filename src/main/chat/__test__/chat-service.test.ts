@@ -102,7 +102,7 @@ function setup(events: UiEvent[] = []) {
     branchRepo: repos.branchRepo,
     chatRepo,
     persistence,
-    attachmentService: {
+    imageAttachments: {
       deleteAttachments: async () => {},
       readImageBase64: () => undefined,
     },

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { Type } from 'typebox';
 import { IMAGE_EXTENSIONS, isSupportedImageExtension } from '@shared/utils/file-util';
-import type { AttachmentService } from '@main/service/attachment-service';
+import type { ImageAttachmentAdapter } from '@main/service/image-attachment-adapter';
 import { defineSessionTool, SessionTool } from '../agent-definition';
 
 const readImageSchema = Type.Object({
@@ -22,8 +22,8 @@ function resolveImagePath(input: string, dataDir: string): string {
 export function createReadImageTool(options: {
   /** 数据根目录，图片寻址以它为界 */
   dataDir: string;
-  /** 附件服务，用于登记图片 */
-  attachment: AttachmentService;
+  /** 图片附件适配层，用于登记图片 */
+  imageAttachments: ImageAttachmentAdapter;
 }): SessionTool<typeof readImageSchema, undefined> {
   return defineSessionTool({
     name: 'read_image',
@@ -42,7 +42,7 @@ export function createReadImageTool(options: {
         );
       }
 
-      const stored = await options.attachment.storeFromFile(absolutePath);
+      const stored = await options.imageAttachments.storeFromFile(absolutePath);
       return {
         content: [
           { type: 'text' as const, text: `读取图片：${params.path}` },

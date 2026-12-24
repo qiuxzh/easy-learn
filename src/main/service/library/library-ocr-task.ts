@@ -9,7 +9,7 @@ import type { ResourceRepo } from '@main/contracts/resource-repo';
 import type { ResourceChunkRepo, ResourceOcrPageRepo } from '@main/contracts/resource-ocr-repo';
 import type { ResourceOcrPage } from '@main/contracts/resource-ocr';
 import type { PdfDocMeta } from '@shared/types/library';
-import type { AttachmentService } from '@main/service/attachment-service';
+import type { ImageAttachmentAdapter } from '@main/service/image-attachment-adapter';
 import { createPdfSource } from '@main/service/content/chunking';
 import { OcrClient, isRetryableOcrError } from '@main/service/etl/ocr/paddle/client';
 import { parsePaddleResult } from '@main/service/etl/ocr/paddle/parser';
@@ -36,7 +36,7 @@ export interface LibraryOcrTaskDeps {
   resourceRepo: ResourceRepo;
   pageRepo: ResourceOcrPageRepo;
   chunkRepo: ResourceChunkRepo;
-  attachmentService: AttachmentService;
+  imageAttachments: ImageAttachmentAdapter;
   /** 分片整体替换后调用，供上层丢弃按资料缓存的索引；测试可省略。 */
   onChunksReplaced?: (resourceId: string) => void;
   /** 任务成功、失败或取消后调用，供上层按已落盘页校准 OCR 产物状态；测试可省略。 */
@@ -206,7 +206,7 @@ async function persistPages(
       deps.pageRepo.insertMany(resourceId, rows);
     });
   } catch (error) {
-    await deps.attachmentService.deleteAttachments(createdAttachments);
+    await deps.imageAttachments.deleteAttachments(createdAttachments);
     throw error;
   }
 }
@@ -224,10 +224,7 @@ async function storeImage(
     throw new Error(`插图下载失败：HTTP ${response.status}`);
   }
   const bytes = Buffer.from(await response.arrayBuffer());
-  const stored = await deps.attachmentService.storeImageOriginal(
-    bytes,
-    response.headers.get('content-type') ?? 'image/png'
-  );
+  const stored = await deps.imageAttachments.storeImageOriginal(bytes);
   return stored.attachmentId;
 }
 

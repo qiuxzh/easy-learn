@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus, SearchX } from 'lucide-react';
+import { ArrowLeft, Network, Plus, SearchX } from 'lucide-react';
 import type { QuestionDto, QuestionSetSummaryDto } from '@shared/api/question-bank-api';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -17,6 +17,7 @@ import { QuestionDifficulty, QuestionTypeBadge } from './QuestionMeta';
 interface QuestionSplitViewProps {
   set: QuestionSetSummaryDto;
   questions: QuestionDto[];
+  allQuestions: QuestionDto[];
   selectedQuestion: QuestionDto | null;
   revealed: boolean;
   tagTree: QuestionTagTreeNode[];
@@ -27,17 +28,21 @@ interface QuestionSplitViewProps {
   onFiltersChange: (patch: Partial<QuestionFilters>) => void;
   onClearFilters: () => void;
   onSelectQuestion: (questionId: string) => void;
+  onViewQuestion: (questionId: string) => void;
   onToggleStar: (question: QuestionDto) => void;
+  onEditQuestion: (question: QuestionDto) => void;
   onDeleteQuestion: (question: QuestionDto) => void;
   onToggleAnswer: () => void;
   onBack: () => void;
   onCreateQuestion: () => void;
+  onOpenGraph: () => void;
 }
 
 /** 点题后的双栏：左侧当前筛选下的题单，右侧当前题详情。 */
 export function QuestionSplitView({
   set,
   questions,
+  allQuestions,
   selectedQuestion,
   revealed,
   tagTree,
@@ -48,11 +53,14 @@ export function QuestionSplitView({
   onFiltersChange,
   onClearFilters,
   onSelectQuestion,
+  onViewQuestion,
   onToggleStar,
+  onEditQuestion,
   onDeleteQuestion,
   onToggleAnswer,
   onBack,
   onCreateQuestion,
+  onOpenGraph,
 }: QuestionSplitViewProps) {
   const selectedIndex = selectedQuestion
     ? questions.findIndex(question => question.id === selectedQuestion.id)
@@ -86,7 +94,9 @@ export function QuestionSplitView({
           />
         </header>
 
-        <div className="px-3 py-2 text-xs text-ink-tertiary tabular-nums">当前 {questions.length} 题</div>
+        <div className="px-3 py-2 text-xs text-ink-tertiary tabular-nums">
+          当前 {questions.length} 题
+        </div>
 
         <ScrollArea className="min-h-0 flex-1" scrollBarClassName="w-2">
           <div className="flex flex-col gap-1 px-2 pb-2">
@@ -125,6 +135,7 @@ export function QuestionSplitView({
                           onToggleStar={onToggleStar}
                           onDelete={onDeleteQuestion}
                           onView={onSelectQuestion}
+                          onEdit={onEditQuestion}
                         />
                       </span>
                     </div>
@@ -158,11 +169,18 @@ export function QuestionSplitView({
             )}
           </div>
           {selectedQuestion && (
+            <Button type="button" variant="outline" size="sm" onClick={onOpenGraph}>
+              <Network />
+              查看图谱
+            </Button>
+          )}
+          {selectedQuestion && (
             <QuestionActions
               question={selectedQuestion}
               starPending={starPendingId === selectedQuestion.id}
               deletePending={deleting}
               onToggleStar={onToggleStar}
+              onEdit={onEditQuestion}
               onDelete={onDeleteQuestion}
             />
           )}
@@ -179,7 +197,11 @@ export function QuestionSplitView({
                 question={selectedQuestion}
                 revealed={revealed}
                 sourceNames={sourceNames}
+                allQuestions={allQuestions}
+                starPendingId={starPendingId}
                 onToggleAnswer={onToggleAnswer}
+                onViewQuestion={onViewQuestion}
+                onToggleStar={onToggleStar}
               />
             </div>
           ) : (

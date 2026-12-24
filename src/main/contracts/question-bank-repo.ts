@@ -1,16 +1,35 @@
 import type {
   QuestionEntity,
+  QuestionRelationEntity,
   QuestionSetEntity,
   QuestionSetSummary,
   QuestionTagCount,
+  QuestionUpdateWrite,
   QuestionWrite,
 } from './question-bank';
+
+/** 写入手动相似题的持久化输入。 */
+export interface QuestionRelationUpsertInput {
+  questionId: string;
+  relatedQuestionId: string;
+  reason: string | null;
+  similarityScore: number;
+  now: number;
+}
 
 /** 新建题目集的持久化输入。 */
 export interface CreateQuestionSetInput {
   name: string;
   description: string;
   color: string;
+  now: number;
+}
+
+/** 更新题目集的持久化输入。 */
+export interface UpdateQuestionSetInput {
+  id: string;
+  name: string;
+  description: string;
   now: number;
 }
 
@@ -22,6 +41,10 @@ export interface QuestionSetRepo {
   findQuestionSetById(id: string): QuestionSetEntity | undefined;
   /** 新建题目集，返回落库后的记录。 */
   createQuestionSet(input: CreateQuestionSetInput): QuestionSetEntity;
+  /** 更新题目集名称和描述；不存在时返回 undefined。 */
+  updateQuestionSet(input: UpdateQuestionSetInput): QuestionSetEntity | undefined;
+  /** 删除题目集；不存在时返回 false。题目集非空时由服务层和数据库约束阻止删除。 */
+  deleteQuestionSet(id: string): boolean;
 }
 
 /**
@@ -39,6 +62,8 @@ export interface QuestionRepo {
   findTagCountsBySetId(setId: string): QuestionTagCount[];
   /** 新建题目及其标签引用；题目行与引用关系在同一事务内写入。 */
   createQuestion(input: QuestionWrite): QuestionEntity;
+  /** 更新题目内容并替换标签引用；题目不存在时返回 undefined。 */
+  updateQuestion(input: QuestionUpdateWrite): QuestionEntity | undefined;
   /** 切换题目的星标并返回更新后的题目；题目不存在时返回 undefined。 */
   updateQuestionStarred(
     id: string,
@@ -47,4 +72,18 @@ export interface QuestionRepo {
   ): QuestionEntity | undefined;
   /** 删除题目；外键级联清理它的标签引用。题目不存在时返回 false。 */
   deleteQuestion(id: string): boolean;
+}
+
+/** 手动相似题关系的持久化接口。 */
+export interface QuestionRelationRepo {
+  /** 查询一对题的相似关系；两个题目 id 的顺序不限。 */
+  findRelation(questionId: string, relatedQuestionId: string): QuestionRelationEntity | undefined;
+  /** 查询某道题参与的全部相似关系。 */
+  findRelationsByQuestionId(questionId: string): QuestionRelationEntity[];
+  /** 查询两端都在给定题目集合内的全部相似关系。 */
+  findRelationsByQuestionIds(questionIds: string[]): QuestionRelationEntity[];
+  /** 新建或更新一对题的相似关系；同一对题只保留一行。 */
+  upsertRelation(input: QuestionRelationUpsertInput): QuestionRelationEntity;
+  /** 删除一对题的相似关系；关系不存在时返回 false。 */
+  deleteRelation(questionId: string, relatedQuestionId: string): boolean;
 }

@@ -49,5 +49,16 @@ export function createQuestionSetRepo(handle: DbHandle): QuestionSetRepo {
         })
         .returning()
         .get(),
+
+    updateQuestionSet: input =>
+      handle.db
+        .update(questionSetTable)
+        .set({ name: input.name, description: input.description, updatedAt: input.now })
+        .where(eq(questionSetTable.id, input.id))
+        .returning()
+        .get(),
+
+    deleteQuestionSet: id =>
+      handle.db.delete(questionSetTable).where(eq(questionSetTable.id, id)).run().changes > 0,
   };
 }

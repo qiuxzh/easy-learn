@@ -1,17 +1,21 @@
-import { BookOpen, Check, Eye, EyeOff, Sparkles } from 'lucide-react';
+import { BookOpen, Check, Eye, EyeOff } from 'lucide-react';
 import type { QuestionDto } from '@shared/api/question-bank-api';
 import { Markdown } from '@/components/chat/markdown/Markdown';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { displayStem, sourceName } from '@/utils/question-bank-util';
 import { QuestionDifficulty, QuestionTypeBadge } from './QuestionMeta';
+import { QuestionSimilarSection } from './QuestionSimilarSection';
 
 interface QuestionDetailProps {
   question: QuestionDto;
   revealed: boolean;
   sourceNames: Record<string, string>;
+  allQuestions: QuestionDto[];
+  starPendingId: string | null;
   onToggleAnswer: () => void;
+  onViewQuestion: (questionId: string) => void;
+  onToggleStar: (question: QuestionDto) => void;
 }
 
 function ChoiceOptions({ question, revealed }: { question: QuestionDto; revealed: boolean }) {
@@ -100,7 +104,11 @@ export function QuestionDetail({
   question,
   revealed,
   sourceNames,
+  allQuestions,
+  starPendingId,
   onToggleAnswer,
+  onViewQuestion,
+  onToggleStar,
 }: QuestionDetailProps) {
   return (
     <article className="flex flex-col gap-5">
@@ -144,9 +152,7 @@ export function QuestionDetail({
       {revealed && (
         <div className="flex flex-col gap-5 rounded-xl border border-stroke-3 bg-surface-1 p-5">
           <section aria-label="正确答案">
-            <h2 className="mb-2 text-xs font-semibold tracking-wide text-ink-tertiary">
-              正确答案
-            </h2>
+            <h2 className="mb-2 text-xs font-semibold tracking-wide text-ink-tertiary">正确答案</h2>
             <AnswerContent question={question} />
           </section>
           <section aria-label="解析" className="border-t border-stroke-2 pt-4">
@@ -170,7 +176,9 @@ export function QuestionDetail({
             question.sources.map((source, index) => (
               <span key={`${source.resourceId}-${index}`} className="text-ink-secondary">
                 {sourceName(source.resourceId, sourceNames)}
-                {source.locator ? <span className="text-ink-tertiary"> · {source.locator}</span> : null}
+                {source.locator ? (
+                  <span className="text-ink-tertiary"> · {source.locator}</span>
+                ) : null}
               </span>
             ))
           ) : (
@@ -182,14 +190,14 @@ export function QuestionDetail({
         </span>
       </footer>
 
-      <section
-        className="flex items-center gap-2 rounded-xl border border-dashed border-stroke-3 bg-surface-1 px-4 py-3"
-        aria-label="相似题推荐，后续能力"
-      >
-        <Sparkles className="size-4 text-ink-tertiary" aria-hidden="true" />
-        <h2 className="text-sm font-medium">相似题推荐</h2>
-        <Badge variant="outline">后续接入</Badge>
-      </section>
+      <QuestionSimilarSection
+        key={question.id}
+        question={question}
+        allQuestions={allQuestions}
+        starPendingId={starPendingId}
+        onViewQuestion={onViewQuestion}
+        onToggleStar={onToggleStar}
+      />
     </article>
   );
 }

@@ -21,7 +21,12 @@ import { createResourceChunkRepo } from './create-resource-chunk-repo';
 import type { ResourceOcrPageRepo, ResourceChunkRepo } from '@main/contracts/resource-ocr-repo';
 import type { ResourceProcessingStatusRepo } from '@main/contracts/resource-processing-status';
 import { createResourceProcessingStatusRepo } from './create-resource-processing-status-repo';
-import type { QuestionRepo, QuestionSetRepo } from '@main/contracts/question-bank-repo';
+import type {
+  QuestionRelationRepo,
+  QuestionRepo,
+  QuestionSetRepo,
+} from '@main/contracts/question-bank-repo';
+import { createQuestionRelationRepo } from './create-question-relation-repo';
 import { createQuestionRepo } from './create-question-repo';
 import { createQuestionSetRepo } from './create-question-set-repo';
 
@@ -42,6 +47,7 @@ export interface Repos {
   resourceProcessingStatusRepo: ResourceProcessingStatusRepo;
   questionSetRepo: QuestionSetRepo;
   questionRepo: QuestionRepo;
+  questionRelationRepo: QuestionRelationRepo;
 }
 
 /**
@@ -71,5 +77,6 @@ export function createRepos(db: DbHandle): Repos {
     resourceProcessingStatusRepo: createResourceProcessingStatusRepo(db),
     questionSetRepo: createQuestionSetRepo(db),
     questionRepo: createQuestionRepo(db),
+    questionRelationRepo: createQuestionRelationRepo(db),
   };
 }

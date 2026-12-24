@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BookOpen, Plus, RefreshCw, SearchX } from 'lucide-react';
+import { BookOpen, Network, Plus, RefreshCw, SearchX } from 'lucide-react';
 import type { QuestionDto, QuestionSetSummaryDto } from '@shared/api/question-bank-api';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -28,8 +28,10 @@ interface QuestionGridProps {
   onClearFilters: () => void;
   onOpenQuestion: (questionId: string) => void;
   onToggleStar: (question: QuestionDto) => void;
+  onEditQuestion: (question: QuestionDto) => void;
   onDeleteQuestion: (question: QuestionDto) => void;
   onCreateQuestion: () => void;
+  onOpenGraph: () => void;
   onRetry: () => void;
 }
 
@@ -71,8 +73,10 @@ export function QuestionGrid({
   onClearFilters,
   onOpenQuestion,
   onToggleStar,
+  onEditQuestion,
   onDeleteQuestion,
   onCreateQuestion,
+  onOpenGraph,
   onRetry,
 }: QuestionGridProps) {
   const activeFilters = hasActiveFilters(filters);
@@ -93,10 +97,16 @@ export function QuestionGrid({
               )}
             </div>
             {allQuestions.length > 0 && (
-              <Button type="button" onClick={onCreateQuestion}>
-                <Plus />
-                手动录入
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" onClick={onOpenGraph}>
+                  <Network />
+                  题目图谱
+                </Button>
+                <Button type="button" onClick={onCreateQuestion}>
+                  <Plus />
+                  手动录入
+                </Button>
+              </div>
             )}
           </header>
 
@@ -151,12 +161,17 @@ export function QuestionGrid({
                 <span>
                   {activeFilters ? (
                     <>
-                      筛出 <strong className="font-medium text-foreground">{filteredQuestions.length}</strong>{' '}
+                      筛出{' '}
+                      <strong className="font-medium text-foreground">
+                        {filteredQuestions.length}
+                      </strong>{' '}
                       题 · 共 {allQuestions.length} 题
                     </>
                   ) : (
                     <>
-                      共 <strong className="font-medium text-foreground">{allQuestions.length}</strong> 题
+                      共{' '}
+                      <strong className="font-medium text-foreground">{allQuestions.length}</strong>{' '}
+                      题
                     </>
                   )}
                 </span>
@@ -182,6 +197,7 @@ export function QuestionGrid({
                             onToggleStar={onToggleStar}
                             onDelete={onDeleteQuestion}
                             onView={onOpenQuestion}
+                            onEdit={onEditQuestion}
                           />
                         </span>
                       </div>

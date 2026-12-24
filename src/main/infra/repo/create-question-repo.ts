@@ -6,6 +6,7 @@ import type {
   QuestionEntity,
   QuestionSource,
   QuestionTagCount,
+  QuestionUpdateWrite,
   QuestionWrite,
   ShortAnswerQuestionPayload,
   TrueFalseQuestionPayload,
@@ -154,6 +155,37 @@ export function createQuestionRepo(handle: DbHandle): QuestionRepo {
             .run();
         }
 
+        return toQuestionEntity(row, tags);
+      });
+    },
+
+    updateQuestion: (input: QuestionUpdateWrite) => {
+      const tags = [...new Set(input.tags)].sort();
+      return handle.transaction(() => {
+        const row = handle.db
+          .update(questionTable)
+          .set({
+            type: input.type,
+            stem: input.stem,
+            payload: JSON.stringify(input.payload),
+            explanation: input.explanation,
+            difficulty: input.difficulty,
+            starred: input.starred,
+            sources: JSON.stringify(input.sources),
+            updatedAt: input.updatedAt,
+          })
+          .where(eq(questionTable.id, input.id))
+          .returning()
+          .get();
+        if (!row) return undefined;
+
+        handle.db.delete(questionTagTable).where(eq(questionTagTable.questionId, input.id)).run();
+        if (tags.length > 0) {
+          handle.db
+            .insert(questionTagTable)
+            .values(tags.map(tagName => ({ questionId: input.id, tagName })))
+            .run();
+        }
         return toQuestionEntity(row, tags);
       });
     },

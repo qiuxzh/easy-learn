@@ -30,6 +30,7 @@ describe('EPUB 结构解析', () => {
     const meta = await readEpubDocMeta(filePath);
 
     expect(meta.sections?.map(section => section.title)).toEqual(['第一章 起点', '第二章 继续']);
+    expect(meta.sections?.map(section => section.charCount)).toEqual([11, 11]);
     expect(meta.toc?.map(item => item.title)).toEqual(['第一章 起点', '第二章 继续']);
     expect(meta.toc?.map(item => item.sectionIndex)).toEqual([0, 1]);
 
