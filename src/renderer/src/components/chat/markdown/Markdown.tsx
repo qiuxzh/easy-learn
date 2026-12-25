@@ -1,8 +1,14 @@
 // 复制含公式的选区时把 KaTeX 还原成 $...$ / $$...$$ 文本；KaTeX 运行时与样式改为按需加载
 import 'katex/dist/contrib/copy-tex';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Streamdown, type Components, type MathPlugin, type PluginConfig } from 'streamdown';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import {
+  Streamdown,
+  defaultRehypePlugins,
+  type Components,
+  type MathPlugin,
+  type PluginConfig,
+} from 'streamdown';
 import remarkMath from 'remark-math';
 import { MermaidBlock } from '@/components/chat/markdown/MermaidBlock';
 import { SvgBlock } from '@/components/chat/markdown/SvgBlock';
@@ -17,6 +23,7 @@ import {
 import { cjk } from '@streamdown/cjk';
 import { createCodePlugin } from '@streamdown/code';
 import { cn } from '@/lib/utils';
+import { APP_SCHEME } from '@shared/utils/app-url';
 
 function fixNumberedListBreaks(text: string): string {
   return text.replace(/^(\d+)\.\s*\n+\s*\n*/gm, '$1. ');
@@ -50,6 +57,29 @@ const math: MathPlugin = {
   remarkPlugin: [remarkMath, { singleDollarTextMath: true }],
   rehypePlugin: rehypeLazyMath,
 };
+
+type RehypePlugins = NonNullable<ComponentProps<typeof Streamdown>['rehypePlugins']>;
+
+const imagePlugin = (() => {
+  const sanitize = defaultRehypePlugins.sanitize;
+  if (!Array.isArray(sanitize)) throw new Error('缺少 Markdown 净化配置');
+  const schema = sanitize[1] as { protocols: { src: string[] } };
+  const attachmentImageSanitize = [
+    sanitize[0],
+    {
+      ...schema,
+      protocols: {
+        ...schema.protocols,
+        src: [...schema.protocols.src, APP_SCHEME],
+      },
+    },
+  ];
+  return [
+    defaultRehypePlugins.raw,
+    attachmentImageSanitize,
+    defaultRehypePlugins.harden,
+  ] as RehypePlugins;
+})();
 
 /**
  * remend 的 htmlTags 规则把 `<` + 字母当作未闭合 HTML 标签，从 `<` 一直删到文本结尾，
@@ -189,6 +219,16 @@ const components: Components = {
     </blockquote>
   ),
   hr: ({ ...props }) => <hr className="my-4 border-stroke-3" {...props} />,
+  img: ({ node: _node, alt, className, ...props }) => (
+    <img
+      {...props}
+      alt={alt ?? ''}
+      className={cn(
+        'my-3 block max-h-[520px] max-w-full rounded-sm border border-stroke-2 object-contain',
+        className
+      )}
+    />
+  ),
 
   table: ({ children, ...props }) => (
     <div className="overflow-x-auto my-3 border border-stroke-3 rounded-md">
@@ -261,6 +301,7 @@ export function Markdown({ content, className, isStreaming, raw }: MarkdownProps
         isAnimating={isStreaming}
         parseIncompleteMarkdown={isStreaming === true}
         remend={remendOptions}
+        rehypePlugins={imagePlugin}
         animated
       >
         {safeContent}

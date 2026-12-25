@@ -1,5 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent as ReactClipboardEvent,
+  type ReactNode,
+} from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
+import { Image } from '@tiptap/extension-image';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { Markdown } from '@tiptap/markdown';
@@ -17,9 +24,11 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  ImagePlus,
   Italic,
   List,
   ListOrdered,
+  Loader2,
   Minus,
   Quote,
   Redo2,
@@ -31,6 +40,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,6 +55,14 @@ import { Textarea } from '@/components/ui/textarea';
 import { Toggle } from '@/components/ui/toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { toAttachmentUrl } from '@shared/utils/app-url';
+import { ImagePreviewDialog } from '@/components/chat/ImagePreview';
+import {
+  getClipboardImageFiles,
+  insertMarkdownImages,
+  normalizeImageAlt,
+  type MarkdownImage,
+} from '@/utils/markdown-image-util';
 
 /** Markdown 编辑器的显示模式。 */
 type MarkdownEditorMode = 'live' | 'source';
@@ -76,8 +94,25 @@ export function MarkdownEditor({
   minHeightClassName = 'min-h-44',
 }: MarkdownEditorProps) {
   const [mode, setMode] = useState<MarkdownEditorMode>('live');
+  const [uploadingCount, setUploadingCount] = useState(0);
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
+  const modeRef = useRef(mode);
+  const onChangeRef = useRef(onChange);
+  const editorRef = useRef<Editor | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const sourceValueRef = useRef(value);
+  const pendingSourceCursorRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const editor = useEditor({
-    extensions: [StarterKit, Markdown, TableKit],
+    extensions: [StarterKit, Markdown, TableKit, Image],
     content: value,
     contentType: 'markdown',
     editorProps: {
@@ -101,14 +136,35 @@ export function MarkdownEditor({
           '[&_th]:bg-surface-2 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:align-top [&_th]:font-semibold',
           '[&_td]:border-t [&_td]:border-stroke-3 [&_td]:px-3 [&_td]:py-2 [&_td]:align-top',
           '[&_th_p]:my-0 [&_td_p]:my-0',
-          '[&_.selectedCell]:bg-primary-surface'
+          '[&_.selectedCell]:bg-primary-surface',
+          '[&_img]:my-3 [&_img]:block [&_img]:max-h-[520px] [&_img]:max-w-full [&_img]:cursor-pointer [&_img]:rounded-sm [&_img]:border [&_img]:border-stroke-2 [&_img]:object-contain'
         ),
         'aria-label': placeholder ?? 'Markdown 编辑器',
         'data-placeholder': placeholder ?? '',
       },
+      handlePaste: (_view, event) => {
+        const files = getClipboardImageFiles(event.clipboardData);
+        if (files.length === 0) return false;
+        void uploadAndInsert(files);
+        return true;
+      },
+      handleDoubleClick: (_view, _pos, event) => {
+        if (!(event.target instanceof HTMLImageElement)) return false;
+        const src = event.target.getAttribute('src');
+        if (!src) return false;
+        setPreviewSrc(src);
+        return true;
+      },
     },
-    onUpdate: ({ editor: currentEditor }) => onChange(currentEditor.getMarkdown()),
+    onUpdate: ({ editor: currentEditor }) => onChangeRef.current(currentEditor.getMarkdown()),
   });
+
+  useEffect(() => {
+    modeRef.current = mode;
+    onChangeRef.current = onChange;
+    editorRef.current = editor;
+    sourceValueRef.current = value;
+  }, [editor, mode, onChange, value]);
 
   const editorState = useMarkdownEditorState(editor);
 
@@ -116,6 +172,101 @@ export function MarkdownEditor({
     if (!editor || editor.getMarkdown() === value) return;
     editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false });
   }, [editor, value]);
+
+  useEffect(() => {
+    const cursor = pendingSourceCursorRef.current;
+    const textarea = textareaRef.current;
+    if (cursor === null || mode !== 'source' || !textarea) return;
+    pendingSourceCursorRef.current = null;
+    textarea.focus();
+    textarea.setSelectionRange(cursor, cursor);
+  }, [mode, value]);
+
+  function insertImages(images: readonly MarkdownImage[]): void {
+    if (images.length === 0) return;
+
+    if (modeRef.current === 'source') {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      const start =
+        pendingSourceCursorRef.current ?? textarea.selectionStart ?? sourceValueRef.current.length;
+      const end = pendingSourceCursorRef.current ?? textarea.selectionEnd ?? start;
+      const next = insertMarkdownImages(sourceValueRef.current, start, end, images);
+      sourceValueRef.current = next.value;
+      pendingSourceCursorRef.current = next.cursor;
+      onChangeRef.current(next.value);
+      return;
+    }
+
+    editorRef.current
+      ?.chain()
+      .focus()
+      .insertContent(
+        images.map(image => ({
+          type: 'image',
+          attrs: {
+            src: toAttachmentUrl(image.attachmentId),
+            alt: normalizeImageAlt(image.alt),
+          },
+        }))
+      )
+      .run();
+  }
+
+  async function uploadAndInsert(files: File[]): Promise<void> {
+    if (files.length === 0) return;
+    setUploadingCount(count => count + 1);
+    try {
+      const inputs = await Promise.all(
+        files.map(async file => ({ bytes: new Uint8Array(await file.arrayBuffer()) }))
+      );
+      const stored = await window.api.storeAttachments({ images: inputs });
+      if (!mountedRef.current) return;
+      if (stored.length === 0) {
+        toast.error('没有可用的图片');
+        return;
+      }
+      if (stored.length < files.length) {
+        toast.error(`有 ${files.length - stored.length} 张图片未能添加`);
+      }
+      const alts = stored.length === files.length ? files.map(file => file.name) : [];
+      insertImages(
+        stored.map((item, index) => ({
+          attachmentId: item.attachmentId,
+          alt: alts[index],
+        }))
+      );
+    } catch (error) {
+      if (mountedRef.current) {
+        toast.error(`图片添加失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+    } finally {
+      if (mountedRef.current) setUploadingCount(count => Math.max(0, count - 1));
+    }
+  }
+
+  async function pickImages(): Promise<void> {
+    if (uploadingCount > 0) return;
+    setUploadingCount(count => count + 1);
+    try {
+      const stored = await window.api.storeAttachments({});
+      if (!mountedRef.current) return;
+      insertImages(stored.map(item => ({ attachmentId: item.attachmentId })));
+    } catch (error) {
+      if (mountedRef.current) {
+        toast.error(`图片添加失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+    } finally {
+      if (mountedRef.current) setUploadingCount(count => Math.max(0, count - 1));
+    }
+  }
+
+  function handleSourcePaste(event: ReactClipboardEvent<HTMLTextAreaElement>): void {
+    const files = getClipboardImageFiles(event.clipboardData);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void uploadAndInsert(files);
+  }
 
   return (
     <div
@@ -125,13 +276,14 @@ export function MarkdownEditor({
       )}
     >
       <div className="flex min-h-11 items-center justify-between gap-2 border-b bg-surface-2 px-2 py-1.5">
-        <div
-          className={cn(
-            'flex min-w-0 flex-wrap items-center gap-0.5',
-            mode === 'source' && 'opacity-45'
-          )}
-        >
-          <MarkdownToolbar editor={editor} state={editorState} disabled={mode === 'source'} />
+        <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+          <MarkdownToolbar
+            editor={editor}
+            state={editorState}
+            disabled={mode === 'source'}
+            uploading={uploadingCount > 0}
+            onPickImages={() => void pickImages()}
+          />
         </div>
         <SegmentedToggle
           value={mode === 'source' ? 'source' : 'preview'}
@@ -154,9 +306,14 @@ export function MarkdownEditor({
         </div>
       ) : (
         <Textarea
+          ref={textareaRef}
           aria-label={`${placeholder ?? 'Markdown'}原始内容`}
           value={value}
-          onChange={event => onChange(event.target.value)}
+          onChange={event => {
+            sourceValueRef.current = event.target.value;
+            onChangeRef.current(event.target.value);
+          }}
+          onPaste={handleSourcePaste}
           placeholder={placeholder}
           spellCheck={false}
           className={cn(
@@ -165,6 +322,12 @@ export function MarkdownEditor({
           )}
         />
       )}
+      <ImagePreviewDialog
+        src={previewSrc}
+        onOpenChange={open => {
+          if (!open) setPreviewSrc(null);
+        }}
+      />
     </div>
   );
 }
@@ -174,10 +337,14 @@ function MarkdownToolbar({
   editor,
   state,
   disabled,
+  uploading,
+  onPickImages,
 }: {
   editor: Editor | null;
   state: ReturnType<typeof useMarkdownEditorState>;
   disabled: boolean;
+  uploading: boolean;
+  onPickImages: () => void;
 }) {
   if (!editor) return null;
   return (
@@ -195,6 +362,13 @@ function MarkdownToolbar({
         onClick={() => editor.chain().focus().redo().run()}
       >
         <Redo2 />
+      </ToolbarButton>
+      <ToolbarButton
+        label={uploading ? '正在上传图片' : '插入图片'}
+        disabled={uploading}
+        onClick={onPickImages}
+      >
+        {uploading ? <Loader2 className="animate-spin" /> : <ImagePlus />}
       </ToolbarButton>
       <ToolbarSeparator />
       <ToolbarButton
